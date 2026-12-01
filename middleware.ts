@@ -182,6 +182,7 @@ const pageDirectories: Record<string, string> = {
   "13thmonth": "thirteenth_month_pay",
   invoice: "invoices",
   quotation: "quotation",
+  duesCollection: "duesCollection",
 };
 const adminApiDirectories: Record<string, string> = {
   analytics: "system_audit_logs",
@@ -217,6 +218,7 @@ const adminApiDirectories: Record<string, string> = {
   "employee-files": "employee_files",
   invoices: "invoice",
   quotations: "quotation",
+  "dues-collections": "duesCollection",
   // "task-management" is handled separately in protectedApi (position-based).
   // "roadmap" is handled separately in protectedApi (superadmin only).
   // "calendar-events" is handled separately in protectedApi (superadmin only).
@@ -514,7 +516,7 @@ function actionFor(method: string, path: string): string {
     return "export";
   if (
     method === "POST" &&
-    /(?:\/reply(?:\/|$)|\/send-(?:[^/]+-)?email(?:\/|$)|\/summary-send-email(?:\/|$)|\/applications\/[^/]+\/(?:job-offer(?:-sent)?|interview-invitation|reject)(?:\/|$)|\/office-supplies\/items\/[^/]+\/movements(?:\/|$))/i.test(
+    /(?:\/reply(?:\/|$)|\/send-(?:[^/]+-)?email(?:\/|$)|\/summary-send-email(?:\/|$)|\/applications\/[^/]+\/(?:job-offer(?:-sent)?|interview-invitation|reject)(?:\/|$)|\/office-supplies\/items\/[^/]+\/movements(?:\/|$)|\/dues-collections\/entries\/[^/]+\/settle(?:\/|$))/i.test(
       path,
     )
   ) {
