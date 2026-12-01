@@ -288,7 +288,7 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
           {
             href: "/admin/duesCollection",
             label: "Dues & Collections",
-            icon: Building2,
+            icon: Banknote,
           },
           {
             href: "/admin/contracts",
