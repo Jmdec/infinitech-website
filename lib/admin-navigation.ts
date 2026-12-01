@@ -224,11 +224,7 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             icon: FileSignature,
             access: "superadmin",
           },
-          {
-            href: "/admin/timekeeping",
-            label: "Timekeeping",
-            icon: Fingerprint,
-          },
+
           // CHANGED: one page with two tabs (Tardiness + Leave Monitoring).
           // Visible if the user has either directory. The Leave Monitoring
           // tab itself is still HR/admin only (checked inside the page).
@@ -283,10 +279,11 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
           //   label: "Payslip",
           //   icon: FileText,
           // },
+          //
           {
-            href: "/admin/payroll?tab=history",
-            label: "History",
-            icon: History,
+            href: "/admin/timekeeping",
+            label: "Timekeeping",
+            icon: Fingerprint,
           },
           {
             href: "/admin/payroll?tab=contributions",
