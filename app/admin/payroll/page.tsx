@@ -726,8 +726,12 @@ const isHidden = (e: Employee) =>
 const LEGACY_FIXED_EMPLOYEES = ["hanna kaye", "de guia"];
 
 const isFixed = (e: Employee): boolean => {
-  if (truthy((e as any).is_fixed)) return true;
+  const flag = (e as any).is_fixed;
 
+  // Explicitly set (true OR false) in the database -> trust it.
+  if (flag !== null && flag !== undefined) return truthy(flag);
+
+  // Not set yet -> fall back to the old hardcoded names.
   const name = getPayrollName(e).toLowerCase();
 
   return LEGACY_FIXED_EMPLOYEES.every((part) => name.includes(part));
