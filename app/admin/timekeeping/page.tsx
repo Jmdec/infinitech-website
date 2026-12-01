@@ -2236,35 +2236,41 @@ export default function TimekeepingPage() {
   }, [draftKey]);
 
   // Locked = may submitted batch na with the same start + end date.
-  const checkLock = useCallback(async () => {
-    try {
-      const res = await readJson<{
-        data: { start_date: string; end_date: string }[];
-      }>(await adminFetch(SUBMIT_URL, { cache: "no-store" }));
-      setLocked(
-        (res.data ?? []).some(
-          (b) =>
-            dateOnly(b.start_date) === start && dateOnly(b.end_date) === end,
-        ),
-      );
-    } catch {
-      setLocked(false);
-    } finally {
-      setLockReady(true);
-    }
-  }, [start, end]);
-
   useEffect(() => {
+    let cancelled = false;
     setLockReady(false);
     setLocked(false);
-    void checkLock();
-  }, [checkLock]);
+
+    (async () => {
+      try {
+        const res = await readJson<{
+          data: { start_date: string; end_date: string }[];
+        }>(await adminFetch(SUBMIT_URL, { cache: "no-store" }));
+        if (cancelled) return;
+        setLocked(
+          (res.data ?? []).some(
+            (b) =>
+              dateOnly(b.start_date) === start && dateOnly(b.end_date) === end,
+          ),
+        );
+      } catch {
+        if (!cancelled) setLocked(false);
+      } finally {
+        if (!cancelled) setLockReady(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [start, end]);
 
   // Warn kung may unsaved changes at magre-reload.
   useEffect(() => {
     if (!draftDirty) return;
     const onUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
+      e.returnValue = "";
     };
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
@@ -3053,6 +3059,7 @@ export default function TimekeepingPage() {
                 <label className="space-y-1 text-xs font-medium text-slate-600">
                   Official start
                   <Input
+                    disabled={readOnly}
                     type="time"
                     value={officialStart}
                     onChange={(e) => setOfficialStart(e.target.value)}
@@ -3061,6 +3068,7 @@ export default function TimekeepingPage() {
                 <label className="space-y-1 text-xs font-medium text-slate-600">
                   Official end
                   <Input
+                    disabled={readOnly}
                     type="time"
                     value={officialEnd}
                     onChange={(e) => setOfficialEnd(e.target.value)}
@@ -3181,7 +3189,7 @@ export default function TimekeepingPage() {
                           </span>
                           <Button
                             className="h-7 shrink-0 text-slate-600"
-                            disabled={parsing}
+                            disabled={parsing || readOnly}
                             size="sm"
                             variant="ghost"
                             onClick={() => removeFile(f.name)}
@@ -3262,7 +3270,9 @@ export default function TimekeepingPage() {
                     <Button
                       className="bg-violet-700 text-white hover:bg-violet-800"
                       disabled={
-                        selectedMissing.length === 0 || selectedFlexible
+                        selectedMissing.length === 0 ||
+                        selectedFlexible ||
+                        readOnly
                       }
                       onClick={fillSelected}
                     >
@@ -3270,7 +3280,7 @@ export default function TimekeepingPage() {
                     </Button>
                     <Button
                       variant="outline"
-                      disabled={fillableMissingDays === 0}
+                      disabled={fillableMissingDays === 0 || readOnly}
                       onClick={fillEveryone}
                     >
                       Auto-fill everyone ({fillableMissingDays} days)
@@ -3393,6 +3403,7 @@ export default function TimekeepingPage() {
                           First day
                           <Input
                             className="h-8 w-[160px]"
+                            disabled={readOnly}
                             max={end}
                             min={start}
                             type="date"
@@ -3418,9 +3429,10 @@ export default function TimekeepingPage() {
                             ? "h-8 bg-violet-700 text-white hover:bg-violet-800"
                             : "h-8"
                         }
+                        disabled={readOnly}
                         size="sm"
                         variant={selectedFlexible ? "default" : "outline"}
-                        onClick={() => toggleFlexible(selectedId)}
+                        onClick={() => !readOnly && toggleFlexible(selectedId)}
                       >
                         <Clock className="mr-1.5 h-3.5 w-3.5" />
                         {selectedFlexible
@@ -3571,6 +3583,7 @@ export default function TimekeepingPage() {
                                       size="sm"
                                       type="button"
                                       variant="ghost"
+                                      disabled={readOnly}
                                       onClick={() => setOtTarget(r)}
                                     >
                                       Edit
@@ -3623,6 +3636,7 @@ export default function TimekeepingPage() {
                                     size="sm"
                                     type="button"
                                     variant="outline"
+                                    disabled={readOnly}
                                     onClick={() => setOtTarget(r)}
                                   >
                                     <Clock className="mr-1 h-3.5 w-3.5" />
@@ -3667,6 +3681,7 @@ export default function TimekeepingPage() {
                                     size="sm"
                                     variant="outline"
                                     className="h-8 border-violet-300 text-violet-700 hover:bg-violet-50"
+                                    disabled={readOnly}
                                     onClick={() => fillRows([r])}
                                   >
                                     Auto-fill
@@ -3677,6 +3692,7 @@ export default function TimekeepingPage() {
                                     size="sm"
                                     variant="ghost"
                                     className="h-8 text-slate-600"
+                                    disabled={readOnly}
                                     onClick={() => undoRow(r.key)}
                                   >
                                     Undo
