@@ -14,7 +14,7 @@ import {
   ArrowLeft,
   PanelLeftClose,
   PanelLeftOpen,
-LogOut,
+  LogOut,
   Settings,
   Bell,
 } from "lucide-react";
@@ -1175,21 +1175,44 @@ export default function AdminShell({
     }
 
     let active = true;
+    let running = false;
+    let loaded = false;
+    let attempts = 0;
+    let retryTimer: number | undefined;
+
     const checkSession = async () => {
+      if (running) return; // iwas sabay-sabay (focus + interval + navigation)
+      running = true;
       try {
-        const response = await fetch("/api/admin/session", {
-          cache: "no-store",
-        });
-        if (!response.ok) {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 10000);
+        let response: Response;
+        try {
+          response = await fetch("/api/admin/session", {
+            cache: "no-store",
+            signal: controller.signal,
+          });
+        } finally {
+          window.clearTimeout(timer);
+        }
+
+        // ANG TANGING dahilan para ma-logout: 401.
+        if (response.status === 401) {
           if (active) {
             localStorage.removeItem("adminSessionActive");
             router.replace("/admin/login");
           }
           return;
         }
-        const session = await response.json();
+
+        // 429 / 5xx / etc. = problema ng server, hindi logout. Subukan ulit mamaya.
+        if (!response.ok)
+          throw new Error(`Session check failed: ${response.status}`);
+
+        const session = await response.json(); // pwedeng mag-throw -> catch (transient)
         if (!active) return;
 
+        loaded = true;
         const keys = (session.permissions || []).map(
           (permission: { key: string }) => permission.key,
         );
@@ -1199,10 +1222,6 @@ export default function AdminShell({
         setIsAuthenticated(true);
         setIsChecking(false);
 
-        // Everyone (except superadmin) lands on their own role dashboard
-        // (hr, accounting, employee, admin). This used to jump to the first
-        // directory they could open, which is why employees ended up on
-        // Website Directory.
         if (pathname === "/admin/dashboard" && !session.is_superadmin) {
           router.replace(dashboardPathFor(session));
         }
@@ -1223,10 +1242,13 @@ export default function AdminShell({
           router.replace("/admin/dashboard");
         }
       } catch {
-        if (active) {
-          localStorage.removeItem("adminSessionActive");
-          router.replace("/admin/login");
+        // Transient: HUWAG i-logout. Kung first load pa lang, mag-retry agad.
+        if (active && !loaded && attempts < 5) {
+          attempts += 1;
+          retryTimer = window.setTimeout(checkSession, 2000);
         }
+      } finally {
+        running = false;
       }
     };
 
@@ -1237,6 +1259,7 @@ export default function AdminShell({
     return () => {
       active = false;
       window.clearInterval(refreshTimer);
+      if (retryTimer) window.clearTimeout(retryTimer);
       window.removeEventListener("focus", checkSession);
     };
   }, [pathname, router]);

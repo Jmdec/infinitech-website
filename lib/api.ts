@@ -816,7 +816,21 @@ export async function generateOverrideCode(
 
 export async function fetchAdminSession(): Promise<any> {
   const res = await apiFetch("/api/admin/session", { cache: "no-store" });
-  return res.json().catch(() => ({}));
+  const data = await res.json().catch(() => ({}));
+
+  if (res.status === 401) {
+    const err: any = new Error("Unauthorized");
+    err.status = 401; // the ONLY case that should log out
+    throw err;
+  }
+  if (!res.ok) {
+    const err: any = new Error(
+      data?.message || `Session check failed: ${res.status}`,
+    );
+    err.status = res.status; // transient: keep the user signed in and retry
+    throw err;
+  }
+  return data;
 }
 // ── Timekeeping (admin) ──────────────────────────────────────────
 // Append this to the bottom of lib/api.ts.

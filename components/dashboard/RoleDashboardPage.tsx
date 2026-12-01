@@ -66,6 +66,8 @@ function wantsEmployeeView(session: SessionLike) {
 export default function RoleDashboardPage({ role }: { role: DashboardRole }) {
   const router = useRouter();
   const [session, setSession] = useState<SessionLike | null>(null);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [tab, setTab] = useState<"mine" | "role">("mine");
 
   useEffect(() => {
@@ -76,10 +78,23 @@ export default function RoleDashboardPage({ role }: { role: DashboardRole }) {
     let active = true;
     (async () => {
       try {
+        setError("");
         const res = await adminFetch("/api/admin/session", {
           cache: "no-store",
         });
-        if (!res.ok) throw new Error();
+
+        // The ONLY case that means "you are logged out".
+        if (res.status === 401) {
+          localStorage.removeItem("adminSessionActive");
+          if (active) router.replace("/admin/login");
+          return;
+        }
+
+        // 429 / 5xx / timeouts = server trouble, not a logout.
+        if (!res.ok) {
+          throw new Error("Unable to load your session. Please try again.");
+        }
+
         const data: SessionLike = await res.json();
         if (!active) return;
         // Visiting another role's URL: send the user to their own dashboard.
@@ -88,14 +103,35 @@ export default function RoleDashboardPage({ role }: { role: DashboardRole }) {
           return;
         }
         setSession(data);
-      } catch {
-        if (active) router.replace("/admin/login");
+      } catch (failure) {
+        if (active) {
+          setError(
+            failure instanceof Error
+              ? failure.message
+              : "Something went wrong. Please try again.",
+          );
+        }
       }
     })();
     return () => {
       active = false;
     };
-  }, [role, router]);
+  }, [role, router, reloadKey]);
+
+  if (error && !session) {
+    return (
+      <div className="m-6 flex flex-wrap items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <p role="alert">{error}</p>
+        <button
+          className="rounded-md border border-rose-300 bg-white px-3 py-1 font-medium text-rose-800 hover:bg-rose-100"
+          type="button"
+          onClick={() => setReloadKey((k) => k + 1)}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (!session) {
     return (

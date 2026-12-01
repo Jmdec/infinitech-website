@@ -8,20 +8,46 @@ const laravelUrl = process.env.LARAVEL_API_URL || "http://localhost:8000";
 // Reduces calls (and DB connections) to Laravel on shared hosting.
 // ---------------------------------------------------------------------------
 const AUTH_TTL_MS = 20_000; // how long a successful auth result is reused
+const AUTH_STALE_MS = 120_000; // how long an old success may be reused if Laravel is failing
 const AUTH_TIMEOUT_MS = 8_000; // per-attempt timeout
-const AUTH_MAX_ATTEMPTS = 2; // 1 try + 1 retry on 5xx / network error
+const AUTH_MAX_ATTEMPTS = 3; // 1 try + 2 retries on 429 / 5xx / network error
 const AUTH_CACHE_MAX = 500; // safety cap on cache size
 
-type AuthResult = { status: number; ok: boolean; body: any; exp: number };
+// If Laravel is temporarily unavailable, still load the PAGE shell.
+// Data comes from /api/* which is always checked, so this is safe.
+const FAIL_OPEN_PAGES = true;
+
+type AuthResult = {
+  status: number;
+  ok: boolean;
+  body: any;
+  exp: number; // fresh until
+  staleUntil: number; // usable as a fallback until
+  retryAfterMs?: number;
+};
 
 const authCache = new Map<string, AuthResult>();
 const inflight = new Map<string, Promise<AuthResult>>();
+
+// Anything that is NOT a clear answer (200 / 401 / 403) is a backend problem.
+function isTransient(status: number): boolean {
+  return (
+    status !== 200 &&
+    status !== 401 &&
+    status !== 403 &&
+    !(status >= 200 && status < 300)
+  );
+}
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
 
 function pruneCache() {
   if (authCache.size < AUTH_CACHE_MAX) return;
   const now = Date.now();
   for (const [k, v] of authCache) {
-    if (v.exp <= now) authCache.delete(k);
+    if (v.staleUntil <= now) authCache.delete(k);
   }
   // still too big: drop the oldest entries
   if (authCache.size >= AUTH_CACHE_MAX) {
@@ -55,7 +81,18 @@ async function fetchAuthOnce(
         body = null;
       }
     }
-    return { status: res.status, ok: res.ok, body, exp: 0 };
+    const retryAfter = Number(res.headers.get("retry-after"));
+    return {
+      status: res.status,
+      ok: res.ok,
+      body,
+      exp: 0,
+      staleUntil: 0,
+      retryAfterMs:
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 1500)
+          : undefined,
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -67,39 +104,58 @@ async function authorize(
   needBody: boolean,
 ): Promise<AuthResult> {
   const key = `${token}|${url}`;
+  const now = Date.now();
 
-  const hit = authCache.get(key);
-  if (hit && hit.exp > Date.now() && (!needBody || hit.body !== null)) {
-    return hit;
-  }
+  const cached = authCache.get(key);
+  const cachedUsable = cached && (!needBody || cached.body !== null);
 
-  // Share one request between concurrent identical checks.
+  // 1) Fresh cache hit.
+  if (cached && cachedUsable && cached.exp > now) return cached;
+
+  // 2) Share one request between concurrent identical checks.
   const pending = inflight.get(key);
   if (pending) return pending;
 
-  const run = (async () => {
+  const run = (async (): Promise<AuthResult> => {
+    // Used when Laravel is failing but we recently had a good answer.
+    const staleFallback = () =>
+      cached && cachedUsable && cached.staleUntil > Date.now() ? cached : null;
+
+    let last: AuthResult | null = null;
     let lastErr: unknown;
+
     for (let attempt = 1; attempt <= AUTH_MAX_ATTEMPTS; attempt++) {
       try {
         const result = await fetchAuthOnce(url, token, needBody);
-        if (result.status >= 500 && attempt < AUTH_MAX_ATTEMPTS) {
-          await new Promise((r) => setTimeout(r, 250));
-          continue;
+        last = result;
+
+        if (isTransient(result.status)) {
+          if (attempt < AUTH_MAX_ATTEMPTS) {
+            await sleep(result.retryAfterMs ?? 250 * attempt);
+            continue;
+          }
+          // Out of attempts: prefer a recent good answer over an error.
+          return staleFallback() ?? result;
         }
+
         // Cache only successful results, so 401/403/5xx never stick.
         if (result.ok && (!needBody || result.body !== null)) {
-          result.exp = Date.now() + AUTH_TTL_MS;
+          const t = Date.now();
+          result.exp = t + AUTH_TTL_MS;
+          result.staleUntil = t + AUTH_STALE_MS;
           pruneCache();
           authCache.set(key, result);
         }
         return result;
       } catch (e) {
         lastErr = e;
-        if (attempt < AUTH_MAX_ATTEMPTS) {
-          await new Promise((r) => setTimeout(r, 250));
-        }
+        if (attempt < AUTH_MAX_ATTEMPTS) await sleep(250 * attempt);
       }
     }
+
+    const stale = staleFallback();
+    if (stale) return stale;
+    if (last) return last;
     throw lastErr;
   })();
 
@@ -180,6 +236,8 @@ const pageDirectories: Record<string, string> = {
   "my-company-items": "my_item_replacement",
   "employee-files": "employee_files",
   "13thmonth": "thirteenth_month_pay",
+  // NOTE: page uses "invoices" but the API map below uses "invoice".
+  // Only one of these can exist in admin_directories. Make them match.
   invoice: "invoices",
   quotation: "quotation",
   duesCollection: "duesCollection",
@@ -538,9 +596,6 @@ function protectedPage(path: string): AccessPolicy | null {
     return null;
   const area = path.split("/")[2];
   if (area === "dashboard") return { action: "view", signedInOnly: true };
-  if (area === "my-milestones" || area === "my-leave-credits") {
-    return { action: "view", signedInOnly: true };
-  }
   if (
     area === "my-milestones" ||
     area === "my-leave-credits" ||
@@ -587,7 +642,7 @@ function protectedPage(path: string): AccessPolicy | null {
   if (area === "leave-request" || area === "for-approval") {
     return { directory: "leave_requests", action: "edit" };
   }
-  // NEW: Attendance Monitoring (tabs: Tardiness + Leave Monitoring).
+  // Attendance Monitoring (tabs: Tardiness + Leave Monitoring).
   // Passes with the "tardiness" permission, or (via alsoDirectory) with
   // "leave_requests". Which tabs show is decided inside the page.
   if (area === "attendance-monitoring") {
@@ -609,6 +664,22 @@ function protectedPage(path: string): AccessPolicy | null {
 // ---------------------------------------------------------------------------
 // Middleware
 // ---------------------------------------------------------------------------
+function unauthorized() {
+  return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+}
+
+// Backend problem (rate limit, 5xx, timeout, bad response). NEVER a logout.
+function backendUnavailable(isApi: boolean, request: NextRequest) {
+  if (!isApi && FAIL_OPEN_PAGES) return NextResponse.next();
+  return NextResponse.json(
+    { message: "Authorization service unavailable. Please retry." },
+    {
+      status: 503,
+      headers: { "Retry-After": "2", "Cache-Control": "no-store" },
+    },
+  );
+}
+
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isApi = pathname.startsWith("/api/");
@@ -641,12 +712,10 @@ export async function middleware(request: NextRequest) {
   try {
     auth = await authorize(`${laravelUrl}${backendPath}`, token, needBody);
   } catch {
-    return NextResponse.json(
-      { message: "Authentication service unavailable." },
-      { status: 503 },
-    );
+    return backendUnavailable(isApi, request);
   }
-  // Employee with only "My Leave": retry against that directory.
+
+  // Employee with only "My Leave" etc.: retry against the alternate directory.
   if (auth.status === 403 && policy.directory && policy.alsoDirectory) {
     try {
       auth = await authorize(
@@ -658,22 +727,20 @@ export async function middleware(request: NextRequest) {
         false,
       );
     } catch {
-      return NextResponse.json(
-        { message: "Authentication service unavailable." },
-        { status: 503 },
-      );
+      return backendUnavailable(isApi, request);
     }
   }
+
+  // The ONLY case that means "you are logged out".
   if (auth.status === 401) {
     return isApi
       ? unauthorized()
       : NextResponse.redirect(new URL("/admin/login", request.url));
   }
-  if (auth.status >= 500) {
-    return NextResponse.json(
-      { message: "Authorization service unavailable." },
-      { status: 503 },
-    );
+
+  // 429, 5xx, 404, 419, timeouts, etc. = backend trouble, not a logout.
+  if (!auth.ok && auth.status !== 403) {
+    return backendUnavailable(isApi, request);
   }
 
   let allowed = auth.ok;
@@ -683,10 +750,7 @@ export async function middleware(request: NextRequest) {
   if (needBody && allowed) {
     const session = auth.body;
     if (!session) {
-      return NextResponse.json(
-        { message: "Invalid authorization response." },
-        { status: 503 },
-      );
+      return backendUnavailable(isApi, request);
     }
     allowed = policy.superadminOnly
       ? session.is_superadmin === true
@@ -695,6 +759,7 @@ export async function middleware(request: NextRequest) {
         session.permissions?.length > 0;
   }
   if (!allowed) {
+    // Real 403 only. The user is signed in but lacks permission.
     return isApi
       ? NextResponse.json({ message: "Forbidden" }, { status: 403 })
       : NextResponse.redirect(
@@ -724,10 +789,6 @@ export async function middleware(request: NextRequest) {
   const nextResponse = NextResponse.next({ request: { headers } });
   nextResponse.headers.set("Cache-Control", "private, no-store");
   return nextResponse;
-}
-
-function unauthorized() {
-  return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
 }
 
 export const config = {
