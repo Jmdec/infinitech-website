@@ -22,8 +22,9 @@ interface CartItem {
   storageLabel?: string;
 }
 
-// Storage add-on tiers for Website plans. Base plan includes 7GB;
-// upgrading adds a flat PHP amount that gets converted like any other price.
+// Storage add-on tiers for Website plans. Base plan includes 5GB (key "7"
+// is kept for backward compatibility); upgrading adds a flat PHP amount
+// that gets converted like any other price.
 type StorageTier = "7" | "50" | "100";
 const STORAGE_ADDON_PRICE_PHP: Record<StorageTier, number> = {
   "7": 0,
@@ -49,7 +50,7 @@ const PricingPage = () => {
   );
 
   // Per-plan storage selection, keyed by plan name (Website service only).
-  // Defaults to "7" (the included 7GB) when a plan has no entry yet.
+  // Defaults to "7" (the included 5GB) when a plan has no entry yet.
   const [storageSelections, setStorageSelections] = useState<
     Record<string, StorageTier>
   >({});
@@ -470,56 +471,64 @@ const PricingPage = () => {
   // Clicks stop propagation so they don't trigger the card-select handler
   // that wraps cards on the tablet/mobile layout. The price on the card
   // above updates on its own via getDisplayPlan — no need to repeat it here.
-  const renderStorageSelector = (planName: string) => {
+  //
+  // `compact` is used by the mobile 2-per-row layout: smaller text and
+  // stacked full-width buttons so they fit in half the screen width.
+  const renderStorageSelector = (planName: string, compact = false) => {
     const selected = storageSelections[planName] ?? "7";
 
     const tierButtonClass = (tier: StorageTier) =>
-      `px-3 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
+      `rounded-md font-semibold border transition-colors ${
+        compact
+          ? "w-full px-2 py-1 text-xs flex items-center justify-between gap-1"
+          : "px-3 py-1.5 text-xs"
+      } ${
         selected === tier
           ? "bg-gradient-to-r from-cyan-500 to-blue-500 border-cyan-400 text-white"
           : "bg-slate-700 border-slate-600 text-slate-300 hover:bg-slate-600"
       }`;
 
+    const tiers: { key: StorageTier; label: string; price: string }[] = [
+      { key: "7", label: "5GB", price: "included" },
+      { key: "50", label: "+50GB", price: "₱2,500/mo" },
+      { key: "100", label: "+100GB", price: "₱3,500/mo" },
+    ];
+
     return (
       <div className="mt-3 flex flex-col gap-2">
-        <p className="text-xs text-slate-400">
+        <p className={`text-xs text-slate-400`}>
           Storage:{" "}
           <span className="text-slate-200 font-medium">
             {storageGb(selected)}GB
           </span>
           {selected === "7" ? " (included)" : " (upgraded)"}
         </p>
-        <div className="flex gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setStorageSelections((prev) => ({ ...prev, [planName]: "7" }));
-            }}
-            className={tierButtonClass("7")}
-          >
-            5GB (included)
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setStorageSelections((prev) => ({ ...prev, [planName]: "50" }));
-            }}
-            className={tierButtonClass("50")}
-          >
-            +50GB (₱2,500/mo)
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setStorageSelections((prev) => ({ ...prev, [planName]: "100" }));
-            }}
-            className={tierButtonClass("100")}
-          >
-            +100GB (₱3,500/mo)
-          </button>
+        <div
+          className={compact ? "flex flex-col gap-1" : "flex gap-2 flex-wrap"}
+        >
+          {tiers.map(({ key, label, price }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setStorageSelections((prev) => ({
+                  ...prev,
+                  [planName]: key,
+                }));
+              }}
+              className={tierButtonClass(key)}
+            >
+              {compact ? (
+                <>
+                  <span>{label}</span>
+                  <span className="opacity-80">{price}</span>
+                </>
+              ) : (
+                `${label} (${price})`
+              )}
+            </button>
+          ))}
         </div>
       </div>
     );
@@ -600,12 +609,13 @@ const PricingPage = () => {
         </section>
       )}
 
+      {/* MOBILE / TABLET: 2 cards per row, compact */}
       {showMobileLayout && activeService !== "socialmedia" && (
-        <section className="mx-auto w-full px-4 sm:px-6 pb-10">
+        <section className="mx-auto w-full px-3 sm:px-6 pb-10">
           <div className="mb-5">{controlsRow}</div>
 
           <div
-            className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-10 items-stretch pt-4"
+            className="grid grid-cols-2 auto-rows-fr gap-x-4 gap-y-8 items-stretch pt-4"
             onClick={() => setSelectedCardIndex(null)}
           >
             {currentPlans.map((plan, index) => {
@@ -614,7 +624,7 @@ const PricingPage = () => {
               return (
                 <div
                   key={index}
-                  className="flex flex-col w-full sm:last:odd:col-span-2 sm:last:odd:w-[calc(50%-0.75rem)] sm:last:odd:justify-self-center [&>*:first-child]:!w-full [&>*:first-child]:!max-w-none [&>*:first-child]:flex-1"
+                  className="flex flex-col h-full w-full min-w-0 [zoom:0.7] min-[480px]:[zoom:0.85] last:odd:col-span-2 last:odd:w-[calc(50%-0.5rem)] last:odd:justify-self-center [&>*:first-child]:!w-full [&>*:first-child]:!max-w-none [&>*:first-child]:!h-auto [&>*:first-child]:!self-stretch [&>*:first-child]:flex-1"
                   onClick={(e) => {
                     e.stopPropagation();
                     setSelectedCardIndex(isSelected ? null : index);
@@ -631,7 +641,7 @@ const PricingPage = () => {
                     isSmall={false}
                   />
                   {activeService === "website" &&
-                    renderStorageSelector(plan.name)}
+                    renderStorageSelector(plan.name, true)}
                 </div>
               );
             })}
@@ -639,14 +649,20 @@ const PricingPage = () => {
         </section>
       )}
 
+      {/* DESKTOP: 4 per row, equal-height cards */}
       {showDesktopLayout && activeService !== "socialmedia" && (
         <section className="container mx-auto px-4 sm:px-6 lg:px-8">
           {/* Controls row now sits directly above the cards */}
           <div className="mb-6">{controlsRow}</div>
 
-          <div className="grid grid-cols-4 gap-6">
+          {/* FIX: items-stretch + h-full wrapper + flex-1 on the card so every
+              card has the same height and the Storage selector lines up. */}
+          <div className="grid grid-cols-4 gap-6 items-stretch">
             {currentPlans.map((plan, index) => (
-              <div key={index} className="flex flex-col">
+              <div
+                key={index}
+                className="flex flex-col h-full [&>*:first-child]:flex-1"
+              >
                 <PricingCard
                   plan={getDisplayPlan(plan)}
                   billingPeriod={

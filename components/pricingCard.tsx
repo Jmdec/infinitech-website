@@ -154,8 +154,10 @@ const PricingCard: React.FC<PricingCardProps> = ({
   return (
     <>
       {isTabletOrMobile && (
+        // FIX: root is now `flex flex-col` so the inner wrapper can grow
+        // (flex-1) and the price block can be pinned to the bottom (mt-auto).
         <div
-          className={`relative rounded-2xl transition-all duration-500 ease-in-out cursor-pointer ${
+          className={`relative flex flex-col rounded-2xl transition-all duration-500 ease-in-out cursor-pointer ${
             isHovered
               ? "z-20 scale-105 w-[85vw] max-w-sm md:w-[26rem] md:mx-5"
               : "w-[85vw] max-w-sm md:w-[26rem]"
@@ -174,7 +176,8 @@ const PricingCard: React.FC<PricingCardProps> = ({
             </div>
           )}
 
-          <div className="p-6 transition-all duration-500 flex flex-col">
+          {/* FIX: added flex-1 so this fills the card's full height */}
+          <div className="p-6 transition-all duration-500 flex flex-col flex-1">
             {/* Plan Header */}
             <div className="mb-4">
               <h3
@@ -183,7 +186,8 @@ const PricingCard: React.FC<PricingCardProps> = ({
                 {plan.name}
               </h3>
               {plan.badge && (
-                <p className="text-slate-300 text-sm leading-snug">
+                // FIX: reserve equal height for the badge text (JuanTap)
+                <p className="text-slate-300 text-sm leading-snug min-h-[3.75rem]">
                   {plan.badge}
                 </p>
               )}
@@ -208,7 +212,7 @@ const PricingCard: React.FC<PricingCardProps> = ({
               </div>
             </div>
 
-            {/* Price & Button (MOBILE) */}
+            {/* Price & Button (MOBILE) — pinned to the bottom with mt-auto */}
             <div className="flex items-end justify-between gap-3 pt-4 border-t border-slate-700 mt-auto">
               <div className="flex-1 min-w-0">
                 <div className="flex items-baseline gap-1 mb-1">
@@ -255,7 +259,9 @@ const PricingCard: React.FC<PricingCardProps> = ({
             <div className="mb-4">
               <h3 className="text-xl font-bold text-white mb-1">{plan.name}</h3>
               {plan.badge && (
-                <p className="text-slate-300 text-sm leading-snug">
+                // FIX: reserve equal height (3 lines) so the price below
+                // starts at the same vertical position in every card.
+                <p className="text-slate-300 text-sm leading-snug min-h-[3.75rem]">
                   {plan.badge}
                 </p>
               )}
