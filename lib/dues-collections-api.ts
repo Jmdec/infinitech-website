@@ -1,6 +1,8 @@
 // File: lib/dues-collections-api.ts
 export type DcSection = "dues" | "collections" | "custom";
 
+export type DcRepeat = "none" | "weekly" | "monthly" | "yearly";
+
 export type DcLabel = {
   id: number;
   section: DcSection;
@@ -19,6 +21,8 @@ export type DcEntry = {
   settled_at: string | null;
   proof_url: string | null;
   proof_name: string | null;
+  repeat: DcRepeat;
+  series_id: string | null; // shared by every date of a repeating entry
   created_at: string;
   updated_at: string;
 };
@@ -28,6 +32,7 @@ export type DcEntryPayload = {
   particulars: string;
   amount: number;
   due_date: string;
+  repeat?: DcRepeat; // only used when creating
 };
 
 const BASE = "/api/admin/dues-collections";
@@ -80,14 +85,17 @@ export const deleteDcLabel = (id: number) =>
 // ── entries ──
 export const fetchDcEntries = () => request<DcEntry[]>("/entries");
 
+// Returns every entry created (more than one when the entry repeats).
 export const createDcEntry = (payload: DcEntryPayload) =>
-  request<DcEntry>("/entries", { method: "POST", body: json(payload) });
+  request<DcEntry[]>("/entries", { method: "POST", body: json(payload) });
 
 export const updateDcEntry = (id: number, payload: DcEntryPayload) =>
   request<DcEntry>(`/entries/${id}`, { method: "PUT", body: json(payload) });
 
-export const deleteDcEntry = (id: number) =>
-  request<{ ok: true }>(`/entries/${id}`, { method: "DELETE" });
+export const deleteDcEntry = (id: number, scope?: "following") =>
+  request<{ ok: true }>(`/entries/${id}${scope ? `?scope=${scope}` : ""}`, {
+    method: "DELETE",
+  });
 
 export const setDcEntrySettled = (id: number, isSettled: boolean) =>
   request<DcEntry>(`/entries/${id}/settle`, {

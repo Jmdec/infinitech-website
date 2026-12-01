@@ -51,6 +51,7 @@ import {
 import {
   type DcEntry,
   type DcLabel,
+  type DcRepeat,
   type DcSection,
   createDcEntry,
   createDcLabel,
@@ -70,11 +71,20 @@ type EntryForm = {
   particulars: string;
   amount: string;
   due_date: string;
+  repeat: DcRepeat;
 };
 
 type LabelForm = {
   name: string;
   parent_id: number | ""; // "" = new top-level group (beside Dues / Collections)
+};
+
+type ConfirmAction = { label: string; value: string };
+type ConfirmState = {
+  title: string;
+  description: string;
+  actions: ConfirmAction[];
+  resolve: (value: string | null) => void;
 };
 
 type CheckState = "all" | "some" | "none";
@@ -85,7 +95,15 @@ const EMPTY_FORM: EntryForm = {
   particulars: "",
   amount: "",
   due_date: "",
+  repeat: "none",
 };
+
+const REPEAT_OPTIONS: { value: DcRepeat; label: string; short: string }[] = [
+  { value: "none", label: "Does not repeat", short: "" },
+  { value: "weekly", label: "Every week", short: "weekly" },
+  { value: "monthly", label: "Every month", short: "monthly" },
+  { value: "yearly", label: "Every year", short: "yearly" },
+];
 
 const MAX_DEPTH = 6; // levels including the top-level group (Dues / Collections / custom)
 const MAX_PER_DAY = 3;
@@ -342,6 +360,30 @@ export default function DuesCollectionsPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // In-app replacement for window.confirm.
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
+
+  const askChoice = (options: Omit<ConfirmState, "resolve">) =>
+    new Promise<string | null>((resolve) =>
+      setConfirmState({ ...options, resolve }),
+    );
+
+  const askConfirm = async (
+    title: string,
+    description: string,
+    confirmLabel = "Delete",
+  ) =>
+    (await askChoice({
+      title,
+      description,
+      actions: [{ label: confirmLabel, value: "yes" }],
+    })) === "yes";
+
+  const closeConfirm = (value: string | null) => {
+    confirmState?.resolve(value);
+    setConfirmState(null);
+  };
 
   const today = new Date();
   const todayValue = dateValue(today);
@@ -796,10 +838,19 @@ export default function DuesCollectionsPage() {
     const ids = descendantIds(label.id);
     const entryCount = entries.filter((e) => ids.includes(e.label_id)).length;
 
+    const subCount = ids.length - 1;
+    const parts = [
+      subCount > 0 ? `${subCount} sub-label${subCount === 1 ? "" : "s"}` : "",
+      entryCount > 0
+        ? `${entryCount} entr${entryCount === 1 ? "y" : "ies"}`
+        : "",
+    ].filter(Boolean);
+
     if (
-      !window.confirm(
-        `Delete "${label.name}"${ids.length > 1 ? ` and its ${ids.length - 1} sub-label(s)` : ""}${entryCount > 0 ? `, including ${entryCount} entr${entryCount === 1 ? "y" : "ies"}` : ""}? This cannot be undone.`,
-      )
+      !(await askConfirm(
+        `Delete "${label.name}"?`,
+        `${parts.length > 0 ? `This will also delete ${parts.join(" and ")}. ` : ""}This cannot be undone.`,
+      ))
     )
       return;
 
@@ -846,6 +897,7 @@ export default function DuesCollectionsPage() {
       particulars: entry.particulars,
       amount: String(entry.amount),
       due_date: entry.due_date.slice(0, 10),
+      repeat: "none",
     });
     setFormOpen(true);
   };
@@ -881,7 +933,9 @@ export default function DuesCollectionsPage() {
       particulars: form.particulars.trim(),
       amount,
       due_date: form.due_date,
+      repeat: form.repeat,
     };
+    let lastRepeatDate = "";
 
     setSaving(true);
     try {
@@ -890,7 +944,10 @@ export default function DuesCollectionsPage() {
       } else {
         const created = await createDcEntry(payload);
 
-        setEntries((prev) => [...prev, created]);
+        if (created.length > 1) {
+          lastRepeatDate = created[created.length - 1].due_date;
+        }
+        setEntries((prev) => [...prev, ...created]);
       }
 
       // Make sure the entry is visible on the calendar after saving.
@@ -903,7 +960,13 @@ export default function DuesCollectionsPage() {
 
         return next;
       });
-      toast.success(editingId != null ? "Entry updated." : "Entry added.");
+      toast.success(
+        editingId != null
+          ? "Entry updated."
+          : lastRepeatDate
+            ? `Entry added. It repeats until ${formatDay(lastRepeatDate)}.`
+            : "Entry added.",
+      );
       setFormOpen(false);
     } catch (error) {
       toast.error(
@@ -915,14 +978,47 @@ export default function DuesCollectionsPage() {
   };
 
   const deleteEntry = async (entry: DcEntry) => {
-    if (
-      !window.confirm(`Delete "${entry.particulars}"? This cannot be undone.`)
-    )
+    // Repeating entry: offer to remove the later repeats too.
+    const laterCount = entry.series_id
+      ? entries.filter(
+          (e) => e.series_id === entry.series_id && e.due_date > entry.due_date,
+        ).length
+      : 0;
+    let following = false;
+
+    if (laterCount > 0) {
+      const choice = await askChoice({
+        title: `Delete "${entry.particulars}"?`,
+        description: `This entry repeats, and ${laterCount} later repeat${laterCount === 1 ? " is" : "s are"} scheduled. This cannot be undone.`,
+        actions: [
+          { label: "Delete only this", value: "one" },
+          {
+            label: `Delete this and ${laterCount} later`,
+            value: "following",
+          },
+        ],
+      });
+
+      if (!choice) return;
+      following = choice === "following";
+    } else if (
+      !(await askConfirm(
+        `Delete "${entry.particulars}"?`,
+        "This cannot be undone.",
+      ))
+    ) {
       return;
+    }
 
     try {
-      await deleteDcEntry(entry.id);
-      setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+      await deleteDcEntry(entry.id, following ? "following" : undefined);
+      setEntries((prev) =>
+        prev.filter((e) =>
+          following
+            ? !(e.series_id === entry.series_id && e.due_date >= entry.due_date)
+            : e.id !== entry.id,
+        ),
+      );
       setSelectedId(null);
       toast.success("Entry deleted.");
     } catch (error) {
@@ -968,7 +1064,14 @@ export default function DuesCollectionsPage() {
   };
 
   const removeProof = async (entry: DcEntry) => {
-    if (!window.confirm("Remove the uploaded proof?")) return;
+    if (
+      !(await askConfirm(
+        "Remove the proof?",
+        "The uploaded file will be removed from this entry.",
+        "Remove",
+      ))
+    )
+      return;
 
     setBusy(true);
     try {
@@ -989,6 +1092,16 @@ export default function DuesCollectionsPage() {
       : null;
   const selectedMeta = selectedEntry
     ? SECTION_META[sectionOf(selectedEntry)]
+    : null;
+  // The next date in the same repeating series.
+  const nextRepeat = selectedEntry?.series_id
+    ? (entries
+        .filter(
+          (e) =>
+            e.series_id === selectedEntry.series_id &&
+            e.due_date > selectedEntry.due_date,
+        )
+        .sort((a, b) => a.due_date.localeCompare(b.due_date))[0] ?? null)
     : null;
 
   // ── render pieces ──
@@ -1984,6 +2097,27 @@ export default function DuesCollectionsPage() {
                   />
                 </Field>
               </div>
+
+              {editingId == null && (
+                <Field label="Repeat">
+                  <select
+                    className={selectClass}
+                    value={form.repeat}
+                    onChange={(event) =>
+                      setForm({
+                        ...form,
+                        repeat: event.target.value as DcRepeat,
+                      })
+                    }
+                  >
+                    {REPEAT_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             </div>
             <DialogFooter className="border-t border-slate-200 px-6 py-3">
               <Button
@@ -2021,8 +2155,16 @@ export default function DuesCollectionsPage() {
                 <DialogDescription>
                   {pathText(selectedEntry.label_id)}
                 </DialogDescription>
-                <span className="mt-1 inline-flex w-fit">
+                <span className="mt-1 inline-flex w-fit items-center gap-2">
                   {statusChip(selectedEntry)}
+                  {selectedEntry.repeat && selectedEntry.repeat !== "none" && (
+                    <span className="text-xs text-slate-500">
+                      Repeats{" "}
+                      {REPEAT_OPTIONS.find(
+                        (o) => o.value === selectedEntry.repeat,
+                      )?.short ?? ""}
+                    </span>
+                  )}
                 </span>
               </DialogHeader>
 
@@ -2040,6 +2182,17 @@ export default function DuesCollectionsPage() {
                   </p>
                 </div>
               </div>
+
+              {selectedEntry.repeat && selectedEntry.repeat !== "none" && (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-sm">
+                  <span className="text-slate-500">Next billing</span>
+                  <span className="font-medium text-slate-900">
+                    {nextRepeat
+                      ? formatDay(nextRepeat.due_date)
+                      : "No more scheduled repeats"}
+                  </span>
+                </div>
+              )}
 
               <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 p-3">
                 <input
@@ -2172,6 +2325,38 @@ export default function DuesCollectionsPage() {
               </DialogFooter>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm */}
+      <Dialog
+        open={!!confirmState}
+        onOpenChange={(open) => !open && closeConfirm(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{confirmState?.title}</DialogTitle>
+            <DialogDescription>{confirmState?.description}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => closeConfirm(null)}
+            >
+              Cancel
+            </Button>
+            {confirmState?.actions.map((action) => (
+              <Button
+                key={action.value}
+                className="bg-rose-600 text-white hover:bg-rose-700"
+                type="button"
+                onClick={() => closeConfirm(action.value)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>
