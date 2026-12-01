@@ -2263,7 +2263,7 @@ export default function TimekeepingPage() {
     return () => {
       cancelled = true;
     };
-  }, [start, end]);
+  }, [start, end]);    
 
   // Warn kung may unsaved changes at magre-reload.
   useEffect(() => {

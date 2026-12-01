@@ -3770,9 +3770,10 @@ export default function PayrollPage() {
                                       }
                                     />
 
-                                    <div className="col-span-2 flex items-end sm:col-span-2">
+                                    <div className="col-span-2 sm:col-span-2">
                                       {cutoff === "16-30" ? (
-                                        <div className="space-y-1">
+                                        <div>
+  <span className="mb-1 block h-4 text-xs" aria-hidden="true">&nbsp;</span>
                                           <label
                                             className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm text-slate-700 ${
                                               locked
@@ -3799,7 +3800,7 @@ export default function PayrollPage() {
                                               <Lock className="h-3 w-3 text-slate-400" />
                                             )}
                                           </label>
-                                          <p className={`text-xs ${hint.tone}`}>
+                                          <p className={`mt-1 text-xs ${hint.tone}`}>
                                             {hint.text}
                                             {canResetPerfect && (
                                               <button
