@@ -1,7 +1,16 @@
 "use client";
 // components/tasks/TaskManagementBoard.tsx
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import toast from "react-hot-toast";
 import {
   AlertTriangle,
@@ -117,6 +126,7 @@ type TaskRow = {
 };
 
 const MAX_NEW_TASKS = 20;
+const TABLE_PAGE = 50;
 
 let rowKeyCounter = 0;
 const newRow = (): TaskRow => ({
@@ -179,6 +189,34 @@ async function readJson(response: Response) {
   return result;
 }
 
+/* ── Date formatters: created ONCE, not on every render ── */
+
+const DTF_WHEN = new Intl.DateTimeFormat("en-US", {
+  timeZone: MANILA_TZ,
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const DTF_DAY = new Intl.DateTimeFormat("en-US", {
+  timeZone: MANILA_TZ,
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+const DTF_TIME = new Intl.DateTimeFormat("en-US", {
+  timeZone: MANILA_TZ,
+  hour: "numeric",
+  minute: "2-digit",
+});
+const DTF_DUE = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+});
+const DTF_MANILA_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: MANILA_TZ,
+});
+
 const fmtClock = (seconds: number) => {
   const total = Math.max(0, Math.floor(seconds));
   const h = String(Math.floor(total / 3600)).padStart(2, "0");
@@ -194,36 +232,15 @@ const fmtShort = (seconds: number) => {
 };
 
 const fmtDue = (value: string) =>
-  new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
+  DTF_DUE.format(new Date(`${value.slice(0, 10)}T00:00:00`));
 
-const fmtWhen = (value: string) =>
-  parseServerDate(value).toLocaleString("en-US", {
-    timeZone: MANILA_TZ,
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const fmtWhen = (value: string) => DTF_WHEN.format(parseServerDate(value));
 
 // "Oct 28, 2026": the day a task was assigned.
-const fmtDay = (value: string) =>
-  parseServerDate(value).toLocaleDateString("en-US", {
-    timeZone: MANILA_TZ,
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+const fmtDay = (value: string) => DTF_DAY.format(parseServerDate(value));
 
 // "5:19 PM": the time of day a task was assigned.
-const fmtTimeOfDay = (value: string) =>
-  parseServerDate(value).toLocaleTimeString("en-US", {
-    timeZone: MANILA_TZ,
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const fmtTimeOfDay = (value: string) => DTF_TIME.format(parseServerDate(value));
 
 function parseEstimate(
   hours: string,
@@ -286,10 +303,7 @@ const isOvertime = (task: ManagedTask, nowMs: number, hideTimer = false) =>
   liveSecondsAt(task, nowMs) > task.estimated_minutes * 60;
 
 // Manila calendar day ("2026-11-09") of a server timestamp.
-const dayOf = (value: string) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: MANILA_TZ }).format(
-    parseServerDate(value),
-  );
+const dayOf = (value: string) => DTF_MANILA_DAY.format(parseServerDate(value));
 
 // First day of the chosen period, or null for "any time".
 const periodStart = (period: Period): string | null => {
@@ -303,10 +317,6 @@ const periodStart = (period: Period): string | null => {
   return d.toISOString().slice(0, 10);
 };
 
-const inPeriod = (task: ManagedTask, period: Period) => {
-  const start = periodStart(period);
-  return !start || dayOf(task.created_at) >= start;
-};
 // Newest remark: the API's last_remark, or the newest update that has one.
 const latestRemark = (task: ManagedTask): string | null =>
   task.last_remark ||
@@ -335,6 +345,56 @@ function liveSecondsAt(task: ManagedTask, nowMs: number) {
       : 0)
   );
 }
+
+/* ── Shared 1-second ticker ──
+   Only <LiveTime /> subscribes to it, so the board itself does NOT re-render
+   every second. The interval only runs while at least one clock is mounted
+   and the tab is visible. */
+
+let secondCount = 0;
+let secondTimer: number | undefined;
+const secondSubs = new Set<() => void>();
+
+const startSecondTimer = () => {
+  if (secondTimer !== undefined) return;
+  secondTimer = window.setInterval(() => {
+    if (document.visibilityState !== "visible") return;
+    secondCount += 1;
+    secondSubs.forEach((fn) => fn());
+  }, 1000);
+};
+
+const subscribeSecond = (callback: () => void) => {
+  secondSubs.add(callback);
+  startSecondTimer();
+  return () => {
+    secondSubs.delete(callback);
+    if (secondSubs.size === 0 && secondTimer !== undefined) {
+      window.clearInterval(secondTimer);
+      secondTimer = undefined;
+    }
+  };
+};
+const noopSubscribe = () => () => {};
+const getSecondSnapshot = () => secondCount;
+const getZeroSnapshot = () => 0;
+
+// Only this tiny span re-renders each second, and only for running tasks.
+const LiveTime = memo(function LiveTime({
+  task,
+  offsetMs,
+}: {
+  task: ManagedTask;
+  offsetMs: number;
+}) {
+  const live = !!task.running_since;
+  useSyncExternalStore(
+    live ? subscribeSecond : noopSubscribe,
+    live ? getSecondSnapshot : getZeroSnapshot,
+    getZeroSnapshot,
+  );
+  return <>{fmtClock(liveSecondsAt(task, Date.now() + offsetMs))}</>;
+});
 
 const BAR_FILL: Record<Status, string> = {
   in_progress: "bg-yellow-400",
@@ -368,9 +428,12 @@ type EmployeeSummary = {
   all: ManagedTask[];
 };
 
-function EmployeeSummaryRow({
+/* ── Summary row (memoized) ── */
+
+const EmployeeSummaryRow = memo(function EmployeeSummaryRow({
   summary,
   nowMs,
+  offset,
   today,
   expanded,
   onToggle,
@@ -382,9 +445,10 @@ function EmployeeSummaryRow({
 }: {
   summary: EmployeeSummary;
   nowMs: number;
+  offset: number;
   today: string;
   expanded: boolean;
-  onToggle: () => void;
+  onToggle: (id: number) => void;
   onHistory: (task: ManagedTask) => void;
   pauseText: (task: ManagedTask) => string | null;
   hideTimer: boolean;
@@ -393,16 +457,19 @@ function EmployeeSummaryRow({
 }) {
   const { all } = summary;
 
-  const counts: Record<Status, number> = {
-    in_progress: 0,
-    paused: 0,
-    pending: 0,
-    for_review: 0,
-    revision_needed: 0,
-    completed: 0,
-    cancelled: 0,
-  };
-  for (const task of all) counts[task.status] += 1;
+  const counts = useMemo(() => {
+    const result: Record<Status, number> = {
+      in_progress: 0,
+      paused: 0,
+      pending: 0,
+      for_review: 0,
+      revision_needed: 0,
+      completed: 0,
+      cancelled: 0,
+    };
+    for (const task of all) result[task.status] += 1;
+    return result;
+  }, [all]);
 
   // The bar only covers ongoing + paused tasks.
   const activeTotal = counts.in_progress + counts.paused;
@@ -410,23 +477,32 @@ function EmployeeSummaryRow({
   const overdue = all.filter(
     (task) => isOverdue(task, today) || isOvertime(task, nowMs, hideTimer),
   ).length;
-  const worked = all.reduce((sum, task) => sum + liveSecondsAt(task, nowMs), 0);
+
+  // Only needed (and only shown) when the row is open and timers are visible.
+  const worked =
+    expanded && !hideTimer
+      ? all.reduce((sum, task) => sum + liveSecondsAt(task, nowMs), 0)
+      : 0;
+
   const runningTask = all.find((task) => task.status === "in_progress");
   const pausedTask = [...all]
     .reverse()
     .find((task) => task.status === "paused");
 
   // Only what is being worked on right now: ongoing first, then paused.
-  const listed = all
-    .filter(
-      (task) =>
-        task.status === "in_progress" ||
-        task.status === "paused" ||
-        task.status === "revision_needed",
-    )
-    .sort(
-      (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.id - b.id,
-    );
+  const listed = expanded
+    ? all
+        .filter(
+          (task) =>
+            task.status === "in_progress" ||
+            task.status === "paused" ||
+            task.status === "revision_needed",
+        )
+        .sort(
+          (a, b) =>
+            STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.id - b.id,
+        )
+    : [];
 
   return (
     <div>
@@ -434,7 +510,7 @@ function EmployeeSummaryRow({
       <button
         aria-expanded={expanded}
         className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:gap-4 sm:px-5"
-        onClick={onToggle}
+        onClick={() => onToggle(summary.id)}
         type="button"
       >
         <div
@@ -469,7 +545,7 @@ function EmployeeSummaryRow({
                         : ""
                     }`}
                   >
-                    · {fmtClock(liveSecondsAt(runningTask, nowMs))}
+                    · <LiveTime offsetMs={offset} task={runningTask} />
                   </span>
                 )}
               </>
@@ -485,7 +561,7 @@ function EmployeeSummaryRow({
                         : ""
                     }`}
                   >
-                    · {fmtClock(liveSecondsAt(pausedTask, nowMs))}
+                    · <LiveTime offsetMs={offset} task={pausedTask} />
                   </span>
                 )}
               </>
@@ -649,9 +725,11 @@ function EmployeeSummaryRow({
                         }`}
                       >
                         Time:{" "}
-                        {isTicking(task)
-                          ? fmtClock(liveSecondsAt(task, nowMs))
-                          : fmtShort(task.worked_seconds)}
+                        {isTicking(task) ? (
+                          <LiveTime offsetMs={offset} task={task} />
+                        ) : (
+                          fmtShort(task.worked_seconds)
+                        )}
                         {task.estimated_minutes &&
                           ` of ${fmtShort(task.estimated_minutes * 60)}`}
                         {late && " · over estimate"}
@@ -696,7 +774,252 @@ function EmployeeSummaryRow({
       )}
     </div>
   );
-}
+});
+
+/* ── Table row (memoized) ── */
+
+const TaskTableRow = memo(function TaskTableRow({
+  task,
+  today,
+  hideTimer,
+  overtime,
+  offsetMs,
+  pauseReason,
+  canEdit,
+  canDelete,
+  onHistory,
+  onReview,
+  onEdit,
+  onCancel,
+  onDelete,
+}: {
+  task: ManagedTask;
+  today: string;
+  hideTimer: boolean;
+  overtime: boolean;
+  offsetMs: number;
+  pauseReason: string | null;
+  canEdit: boolean;
+  canDelete: boolean;
+  onHistory: (task: ManagedTask) => void;
+  onReview: (task: ManagedTask) => void;
+  onEdit: (task: ManagedTask) => void;
+  onCancel: (task: ManagedTask) => void;
+  onDelete: (task: ManagedTask) => void;
+}) {
+  const overdue = isOverdue(task, today);
+  const running = task.status === "in_progress";
+  const ticking = isTicking(task);
+  const started = startedOf(task);
+  const ended = endedOf(task);
+  const remark = latestRemark(task);
+
+  return (
+    <tr
+      className={`text-slate-700 transition-colors hover:bg-blue-50/50 ${
+        overtime ? "bg-rose-50/40" : ""
+      }`}
+    >
+      <td className="min-w-[180px] px-4 py-3">
+        <button
+          className="block w-full max-w-[220px] rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          onClick={() => onHistory(task)}
+          title="View progress updates"
+          type="button"
+        >
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="line-clamp-2 break-words font-semibold text-slate-900 hover:text-blue-700 hover:underline [overflow-wrap:anywhere]">
+              {task.particulars}
+            </span>
+            {task.priority === "urgent" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                <AlertTriangle aria-hidden="true" className="h-3 w-3" />
+                Urgent
+              </span>
+            )}
+          </span>
+          {task.project && (
+            <span className="mt-0.5 block text-xs font-medium text-blue-700">
+              {task.project}
+            </span>
+          )}
+          {remark && (
+            <span className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs italic text-slate-500">
+              Latest: “{remark}”
+            </span>
+          )}
+        </button>
+      </td>
+
+      <td className="whitespace-nowrap px-4 py-3">
+        <p className="text-sm font-medium text-slate-900">
+          {fmtDay(task.created_at)}
+        </p>
+        <p className="text-xs text-slate-500">
+          {fmtTimeOfDay(task.created_at)}
+        </p>
+        {task.assigned_by_name && (
+          <p className="text-xs text-slate-400">by {task.assigned_by_name}</p>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-4 py-3">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${STATUS[task.status].badge} ${
+            task.status === "paused" ? "cursor-help" : ""
+          }`}
+          title={
+            task.status === "paused"
+              ? pauseReason
+                ? `Paused: ${pauseReason}`
+                : "Paused. No reason recorded."
+              : undefined
+          }
+        >
+          {task.status === "in_progress" && (
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-500" />
+          )}
+          {STATUS[task.status].label}
+        </span>
+      </td>
+      <td className="px-4 py-3">
+        <div className="flex w-20 items-center gap-2">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+            <div
+              className={`h-full rounded-full ${
+                task.status === "completed"
+                  ? "bg-emerald-500"
+                  : task.priority === "urgent"
+                    ? "bg-rose-500"
+                    : task.status === "in_progress"
+                      ? "bg-yellow-400"
+                      : "bg-blue-600"
+              }`}
+              style={{ width: `${task.progress}%` }}
+            />
+          </div>
+          <span className="w-9 text-right text-xs tabular-nums text-slate-500">
+            {task.progress}%
+          </span>
+        </div>
+      </td>
+      <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+        {hideTimer ? (
+          <div className="text-xs text-slate-600">
+            <p>{started ? `Started ${fmtWhen(started)}` : "Not started"}</p>
+            {ended && <p className="text-slate-400">Ended {fmtWhen(ended)}</p>}
+          </div>
+        ) : (
+          <>
+            <span
+              className={
+                overtime
+                  ? "font-semibold text-rose-600"
+                  : task.status === "in_progress"
+                    ? "font-semibold text-yellow-700"
+                    : task.status === "paused"
+                      ? "font-semibold text-orange-700"
+                      : task.status === "completed"
+                        ? "font-semibold text-emerald-700"
+                        : ""
+              }
+            >
+              {ticking ? (
+                <LiveTime offsetMs={offsetMs} task={task} />
+              ) : (
+                fmtShort(task.worked_seconds)
+              )}
+            </span>
+            {task.estimated_minutes && (
+              <span
+                className={`text-xs ${
+                  overtime ? "text-rose-400" : "text-slate-400"
+                }`}
+              >
+                {" "}
+                / {fmtShort(task.estimated_minutes * 60)}
+              </span>
+            )}
+            {overtime && (
+              <p className="text-[11px] font-semibold text-rose-600">
+                Over estimate
+              </p>
+            )}
+            {task.status === "completed" && (
+              <p className="text-[11px] font-normal text-emerald-700">
+                {ended ? `Done ${fmtWhen(ended)}` : "Done · time not recorded"}
+              </p>
+            )}
+          </>
+        )}
+      </td>
+      <td
+        className={`whitespace-nowrap px-4 py-3 text-xs ${
+          overdue ? "font-semibold text-rose-600" : "text-slate-500"
+        }`}
+      >
+        {task.due_date ? fmtDue(task.due_date) : "—"}
+        {overdue && " · overdue"}
+      </td>
+      <td className="whitespace-nowrap px-4 py-3 text-right">
+        <div className="flex justify-end gap-1.5">
+          {canEdit && task.status === "for_review" && (
+            <Button
+              className="bg-indigo-600 text-white hover:bg-indigo-700"
+              onClick={() => onReview(task)}
+              size="sm"
+              type="button"
+            >
+              Review
+            </Button>
+          )}
+          {canEdit && !isClosed(task) && (
+            <>
+              <Button
+                aria-label="Edit task"
+                onClick={() => onEdit(task)}
+                size="sm"
+                title="Edit task"
+                type="button"
+                variant="outline"
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+              <Button
+                aria-label="Cancel task"
+                className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                onClick={() => onCancel(task)}
+                size="sm"
+                title="Cancel task"
+                type="button"
+                variant="outline"
+              >
+                <Ban className="h-4 w-4" />
+              </Button>
+            </>
+          )}
+          {canDelete && (
+            <Button
+              aria-label="Delete task"
+              className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+              disabled={running}
+              onClick={() => onDelete(task)}
+              size="sm"
+              title={
+                running
+                  ? "This task is running. Cancel it first, then delete it."
+                  : "Delete task"
+              }
+              type="button"
+              variant="outline"
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+});
 
 export default function TaskManagementBoard({
   embedded = false,
@@ -707,7 +1030,9 @@ export default function TaskManagementBoard({
 }) {
   const [tasks, setTasks] = useState<ManagedTask[] | null>(null);
   const [offset, setOffset] = useState(0);
-  const [, setTick] = useState(0);
+  // Coarse clock (30s) used only for overtime/overdue flags.
+  // The per-second digits are handled by <LiveTime />.
+  const [coarse, setCoarse] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
@@ -719,6 +1044,10 @@ export default function TaskManagementBoard({
   const [statusFilter, setStatusFilter] = useState("all");
   const [employeeFilter, setEmployeeFilter] = useState("all");
   const [memberSearch, setMemberSearch] = useState("");
+
+  // Typing stays smooth: heavy lists use the deferred values.
+  const deferredSearch = useDeferredValue(search);
+  const deferredMemberSearch = useDeferredValue(memberSearch);
 
   const [canCreate, setCanCreate] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
@@ -757,6 +1086,156 @@ export default function TaskManagementBoard({
   const [reviewing, setReviewing] = useState<"accept" | "revise" | null>(null);
   const [reviewError, setReviewError] = useState("");
 
+  // Employee summary: which row is open, and paging.
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [visibleCount, setVisibleCount] = useState(EMPLOYEES_PER_PAGE);
+  const [focus, setFocus] = useState<Focus>("all");
+  const [period, setPeriod] = useState<Period>("all");
+
+  // Table paging: only render the first N rows.
+  const [rowLimit, setRowLimit] = useState(TABLE_PAGE);
+
+  /* ── data ── */
+
+  const inflight = useRef(false);
+  const lastSig = useRef("");
+
+  // silent = background poll: no spinner, skipped if a request is in flight,
+  // and it does not touch state when nothing changed.
+  const load = useCallback(async (silent = false) => {
+    if (silent && inflight.current) return;
+    inflight.current = true;
+    if (!silent) setRefreshing(true);
+    try {
+      setError("");
+      const result = await readJson(
+        await adminFetch("/api/admin/task-management/tasks", {
+          cache: "no-store",
+        }),
+      );
+      const nextOffset = serverMs(result.server_now) - Date.now();
+      setOffset((prev) =>
+        Math.abs(prev - nextOffset) > 2000 ? nextOffset : prev,
+      );
+      setBoardHidden(result.hide_board === true);
+
+      const sig = JSON.stringify(result.data);
+      if (sig !== lastSig.current) {
+        lastSig.current = sig;
+        setTasks(result.data);
+      }
+    } catch (failure) {
+      setTasks((current) => current ?? []);
+      setError(
+        failure instanceof Error ? failure.message : "Unable to load tasks.",
+      );
+    } finally {
+      inflight.current = false;
+      if (!silent) setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // ↓ BAGO: toast + reload kapag may dumating na push
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "my-tasks:push") return;
+      const payload = event.data.payload as
+        | { title?: string; body?: string }
+        | undefined;
+      toast(
+        payload?.body
+          ? `${payload.title ?? "Update"}: ${payload.body}`
+          : (payload?.title ?? "A task was updated."),
+        { icon: "🔔" },
+      );
+      void load();
+    };
+
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () =>
+      navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [load]);
+
+  // Background sync: only while the tab is visible.
+  useEffect(() => {
+    const poll = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    const sync = window.setInterval(poll, 15_000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      window.clearInterval(sync);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [load]);
+
+  // Coarse clock for overtime flags. No 1s re-render of the whole board.
+  useEffect(() => {
+    if (hideTimer) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") setCoarse((n) => n + 1);
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [hideTimer]);
+
+  useEffect(() => {
+    if (embedded) {
+      setCanCreate(true);
+      setCanEdit(true);
+      setCanDelete(true);
+      return;
+    }
+
+    let active = true;
+    (async () => {
+      try {
+        const session = await readJson(
+          await adminFetch("/api/admin/session", { cache: "no-store" }),
+        );
+        if (!active) return;
+        const actions: string[] =
+          (session.permissions as { key: string; actions: string[] }[])?.find(
+            (permission) => permission.key === "task_management",
+          )?.actions ?? [];
+        const superadmin = session.is_superadmin === true;
+        setCanCreate(superadmin || actions.includes("create"));
+        setCanEdit(superadmin || actions.includes("edit"));
+        setCanDelete(superadmin || actions.includes("delete"));
+      } catch {
+        /* the API still enforces permissions */
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [embedded]);
+
+  const loadEmployees = useCallback(async () => {
+    try {
+      const result = await readJson(
+        await adminFetch("/api/admin/task-management/employees", {
+          cache: "no-store",
+        }),
+      );
+      setEmployees(result.data);
+      setEmployeesLoaded(true);
+    } catch (failure) {
+      setFormError(
+        failure instanceof Error
+          ? failure.message
+          : "Unable to load your team.",
+      );
+    }
+  }, []);
+
+  /* ── review ── */
+
   const reviewQueue = useMemo(
     () =>
       (tasks ?? [])
@@ -769,11 +1248,11 @@ export default function TaskManagementBoard({
     [tasks],
   );
 
-  function openReview(task: ManagedTask) {
+  const openReview = useCallback((task: ManagedTask) => {
     setReviewTarget(task);
     setReviewNote("");
     setReviewError("");
-  }
+  }, []);
 
   async function submitReview(decision: "accept" | "revise") {
     if (!reviewTarget) return;
@@ -811,132 +1290,12 @@ export default function TaskManagementBoard({
       setReviewing(null);
     }
   }
-  // Employee summary: which row is open, and paging.
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [visibleCount, setVisibleCount] = useState(EMPLOYEES_PER_PAGE);
-  const [focus, setFocus] = useState<Focus>("all");
-  const [period, setPeriod] = useState<Period>("all");
-
-  /* ── data ── */
-
-  const load = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      setError("");
-      const result = await readJson(
-        await adminFetch("/api/admin/task-management/tasks", {
-          cache: "no-store",
-        }),
-      );
-      setOffset(serverMs(result.server_now) - Date.now());
-      setBoardHidden(result.hide_board === true);
-      setTasks(result.data);
-    } catch (failure) {
-      setTasks((current) => current ?? []);
-      setError(
-        failure instanceof Error ? failure.message : "Unable to load tasks.",
-      );
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // ↓ BAGO: toast + reload kapag may dumating na push
-  useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
-
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== "my-tasks:push") return;
-      const payload = event.data.payload as
-        | { title?: string; body?: string }
-        | undefined;
-      toast(
-        payload?.body
-          ? `${payload.title ?? "Update"}: ${payload.body}`
-          : (payload?.title ?? "A task was updated."),
-        { icon: "🔔" },
-      );
-      void load();
-    };
-
-    navigator.serviceWorker.addEventListener("message", onMessage);
-    return () =>
-      navigator.serviceWorker.removeEventListener("message", onMessage);
-  }, [load]);
-
-  useEffect(() => {
-    const clock = hideTimer
-      ? null
-      : window.setInterval(() => setTick((n) => n + 1), 1000);
-    const sync = window.setInterval(() => void load(), 15_000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      if (clock !== null) window.clearInterval(clock);
-      window.clearInterval(sync);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [load, hideTimer]);
-
-  useEffect(() => {
-    if (embedded) {
-      setCanCreate(true);
-      setCanEdit(true);
-      setCanDelete(true);
-      return;
-    }
-
-    let active = true;
-    (async () => {
-      try {
-        const session = await readJson(
-          await adminFetch("/api/admin/session", { cache: "no-store" }),
-        );
-        if (!active) return;
-        const actions: string[] =
-          (session.permissions as { key: string; actions: string[] }[])?.find(
-            (permission) => permission.key === "task_management",
-          )?.actions ?? [];
-        const superadmin = session.is_superadmin === true;
-        setCanCreate(superadmin || actions.includes("create"));
-        setCanEdit(superadmin || actions.includes("edit"));
-        setCanDelete(superadmin || actions.includes("delete"));
-      } catch {
-        /* the API still enforces permissions */
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [embedded]);
-
-  async function loadEmployees() {
-    try {
-      const result = await readJson(
-        await adminFetch("/api/admin/task-management/employees", {
-          cache: "no-store",
-        }),
-      );
-      setEmployees(result.data);
-      setEmployeesLoaded(true);
-    } catch (failure) {
-      setFormError(
-        failure instanceof Error
-          ? failure.message
-          : "Unable to load your team.",
-      );
-    }
-  }
 
   /* ── derived ── */
 
-  const nowMs = Date.now() + offset;
+  // Only used for overtime/overdue flags, so ~30s accuracy is fine.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const nowMs = useMemo(() => Date.now() + offset, [offset, coarse, tasks]);
 
   const counts = useMemo(() => {
     const result: Record<string, number> = {};
@@ -982,19 +1341,25 @@ export default function TaskManagementBoard({
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [tasks, nowMs, hideTimer]);
 
+  // Stable prop for <ProductivityTiles />.
+  const people = useMemo(
+    () => members.map((m) => ({ id: m.id, name: m.name })),
+    [members],
+  );
+
   const visibleMembers = useMemo(() => {
-    const term = memberSearch.trim().toLowerCase();
+    const term = deferredMemberSearch.trim().toLowerCase();
     if (!term) return members;
     return members.filter(
       (member) =>
         member.name.toLowerCase().includes(term) ||
         member.number.toLowerCase().includes(term),
     );
-  }, [members, memberSearch]);
+  }, [members, deferredMemberSearch]);
 
   // Table rows: filtered, newest assigned first.
   const visible = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
     return (tasks ?? [])
       .filter((task) => {
         if (statusFilter !== "all" && task.status !== statusFilter)
@@ -1018,18 +1383,24 @@ export default function TaskManagementBoard({
           parseServerDate(b.created_at).getTime() -
           parseServerDate(a.created_at).getTime(),
       );
-  }, [tasks, search, statusFilter, employeeFilter]);
+  }, [tasks, deferredSearch, statusFilter, employeeFilter]);
+
+  // Back to the first page whenever the filters change.
+  useEffect(() => {
+    setRowLimit(TABLE_PAGE);
+  }, [search, statusFilter, employeeFilter]);
 
   const filtersActive =
     search.trim() !== "" || statusFilter !== "all" || employeeFilter !== "all";
 
   const summaries = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
+    const start = periodStart(period);
     const groups = new Map<number, ManagedTask[]>();
 
     for (const task of tasks ?? []) {
       if (task.status === "cancelled") continue;
-      if (!inPeriod(task, period)) continue;
+      if (start && dayOf(task.created_at) < start) continue;
       if (
         employeeFilter !== "all" &&
         String(task.employee_id) !== employeeFilter
@@ -1067,7 +1438,7 @@ export default function TaskManagementBoard({
         open(b) - open(a) ||
         a.name.localeCompare(b.name),
     );
-  }, [tasks, search, employeeFilter, period]);
+  }, [tasks, deferredSearch, employeeFilter, period]);
 
   // How many employees fall under each quick filter.
   const focusCounts = useMemo(() => {
@@ -1119,8 +1490,6 @@ export default function TaskManagementBoard({
     ];
   }, [employees, editing]);
 
-  const liveSeconds = (task: ManagedTask) => liveSecondsAt(task, nowMs);
-
   // Task id -> name, so "Interrupted by Task #19" can show the real task name.
   const taskNames = useMemo(
     () =>
@@ -1130,12 +1499,20 @@ export default function TaskManagementBoard({
     [tasks],
   );
 
-  const pauseText = (task: ManagedTask) => {
-    if (task.status !== "paused") return null;
-    if (isInterruptionReason(task.last_pause_reason))
-      return pauseReasonText(task.last_pause_reason, taskNames);
-    return latestRemark(task) ?? task.last_pause_reason ?? null;
-  };
+  const pauseText = useCallback(
+    (task: ManagedTask) => {
+      if (task.status !== "paused") return null;
+      if (isInterruptionReason(task.last_pause_reason))
+        return pauseReasonText(task.last_pause_reason, taskNames);
+      return latestRemark(task) ?? task.last_pause_reason ?? null;
+    },
+    [taskNames],
+  );
+
+  const toggleExpanded = useCallback(
+    (id: number) => setExpandedId((current) => (current === id ? null : id)),
+    [],
+  );
 
   /* ── actions ── */
 
@@ -1148,29 +1525,32 @@ export default function TaskManagementBoard({
     if (!employeesLoaded) void loadEmployees();
   }
 
-  function openEdit(task: ManagedTask) {
-    setEditing(task);
-    setEmployeeId(String(task.employee_id));
-    setRows([
-      {
-        ...newRow(),
-        project: task.project ?? "",
-        particulars: task.particulars,
-        details: task.details ?? "",
-        priority: task.priority,
-        due_date: task.due_date ? task.due_date.slice(0, 10) : "",
-        hours: task.estimated_minutes
-          ? String(Math.floor(task.estimated_minutes / 60))
-          : "",
-        minutes: task.estimated_minutes
-          ? String(task.estimated_minutes % 60)
-          : "",
-      },
-    ]);
-    setFormError("");
-    setFormOpen(true);
-    if (!employeesLoaded) void loadEmployees();
-  }
+  const openEdit = useCallback(
+    (task: ManagedTask) => {
+      setEditing(task);
+      setEmployeeId(String(task.employee_id));
+      setRows([
+        {
+          ...newRow(),
+          project: task.project ?? "",
+          particulars: task.particulars,
+          details: task.details ?? "",
+          priority: task.priority,
+          due_date: task.due_date ? task.due_date.slice(0, 10) : "",
+          hours: task.estimated_minutes
+            ? String(Math.floor(task.estimated_minutes / 60))
+            : "",
+          minutes: task.estimated_minutes
+            ? String(task.estimated_minutes % 60)
+            : "",
+        },
+      ]);
+      setFormError("");
+      setFormOpen(true);
+      if (!employeesLoaded) void loadEmployees();
+    },
+    [employeesLoaded, loadEmployees],
+  );
 
   function updateRow(key: number, patch: Partial<TaskRow>) {
     setRows((current) =>
@@ -1605,10 +1985,7 @@ export default function TaskManagementBoard({
               date={productivity.date}
               onChange={productivity.setDate}
             />
-            <ProductivityTiles
-              people={members.map((m) => ({ id: m.id, name: m.name }))}
-              rows={productivity.rows}
-            />
+            <ProductivityTiles people={people} rows={productivity.rows} />
             {/* Period filter */}
             <div
               aria-label="Filter by period"
@@ -1670,12 +2047,9 @@ export default function TaskManagementBoard({
                     hideTimer={hideTimer}
                     key={summary.id}
                     nowMs={nowMs}
+                    offset={offset}
                     onHistory={setHistoryTask}
-                    onToggle={() =>
-                      setExpandedId((current) =>
-                        current === summary.id ? null : summary.id,
-                      )
-                    }
+                    onToggle={toggleExpanded}
                     pauseText={pauseText}
                     productivity={productivity.byEmployee.get(summary.id)}
                     summary={summary}
@@ -1905,241 +2279,24 @@ export default function TaskManagementBoard({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {visible.map((task) => {
-                      const overdue =
-                        !!task.due_date &&
-                        !isClosed(task) &&
-                        task.due_date.slice(0, 10) < today;
-                      const overtime = isOvertime(task, nowMs, hideTimer);
-                      const running = task.status === "in_progress";
-                      const ticking = isTicking(task);
-                      const pauseReason = pauseText(task);
-                      const started = startedOf(task);
-                      const ended = endedOf(task);
-                      return (
-                        <tr
-                          className={`text-slate-700 transition-colors hover:bg-blue-50/50 ${
-                            overtime ? "bg-rose-50/40" : ""
-                          }`}
-                          key={task.id}
-                        >
-                          <td className="min-w-[180px] px-4 py-3">
-                            <button
-                              className="block w-full max-w-[220px] rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                              onClick={() => setHistoryTask(task)}
-                              title="View progress updates"
-                              type="button"
-                            >
-                              <span className="flex flex-wrap items-center gap-2">
-                                <span className="line-clamp-2 break-words font-semibold text-slate-900 hover:text-blue-700 hover:underline [overflow-wrap:anywhere]">
-                                  {task.particulars}
-                                </span>
-                                {task.priority === "urgent" && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">
-                                    <AlertTriangle
-                                      aria-hidden="true"
-                                      className="h-3 w-3"
-                                    />
-                                    Urgent
-                                  </span>
-                                )}
-                              </span>
-                              {task.project && (
-                                <span className="mt-0.5 block text-xs font-medium text-blue-700">
-                                  {task.project}
-                                </span>
-                              )}
-                              {latestRemark(task) && (
-                                <span className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs italic text-slate-500">
-                                  Latest: “{latestRemark(task)}”
-                                </span>
-                              )}
-                            </button>
-                          </td>
-
-                          <td className="whitespace-nowrap px-4 py-3">
-                            <p className="text-sm font-medium text-slate-900">
-                              {fmtDay(task.created_at)}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              {fmtTimeOfDay(task.created_at)}
-                            </p>
-                            {task.assigned_by_name && (
-                              <p className="text-xs text-slate-400">
-                                by {task.assigned_by_name}
-                              </p>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3">
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${STATUS[task.status].badge} ${
-                                task.status === "paused" ? "cursor-help" : ""
-                              }`}
-                              title={
-                                task.status === "paused"
-                                  ? pauseReason
-                                    ? `Paused: ${pauseReason}`
-                                    : "Paused. No reason recorded."
-                                  : undefined
-                              }
-                            >
-                              {task.status === "in_progress" && (
-                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-500" />
-                              )}
-                              {STATUS[task.status].label}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex w-20 items-center gap-2">
-                              <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    task.status === "completed"
-                                      ? "bg-emerald-500"
-                                      : task.priority === "urgent"
-                                        ? "bg-rose-500"
-                                        : task.status === "in_progress"
-                                          ? "bg-yellow-400"
-                                          : "bg-blue-600"
-                                  }`}
-                                  style={{ width: `${task.progress}%` }}
-                                />
-                              </div>
-                              <span className="w-9 text-right text-xs tabular-nums text-slate-500">
-                                {task.progress}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                            {hideTimer ? (
-                              <div className="text-xs text-slate-600">
-                                <p>
-                                  {started
-                                    ? `Started ${fmtWhen(started)}`
-                                    : "Not started"}
-                                </p>
-                                {ended && (
-                                  <p className="text-slate-400">
-                                    Ended {fmtWhen(ended)}
-                                  </p>
-                                )}
-                              </div>
-                            ) : (
-                              <>
-                                <span
-                                  className={
-                                    overtime
-                                      ? "font-semibold text-rose-600"
-                                      : task.status === "in_progress"
-                                        ? "font-semibold text-yellow-700"
-                                        : task.status === "paused"
-                                          ? "font-semibold text-orange-700"
-                                          : task.status === "completed"
-                                            ? "font-semibold text-emerald-700"
-                                            : ""
-                                  }
-                                >
-                                  {ticking
-                                    ? fmtClock(liveSeconds(task))
-                                    : fmtShort(task.worked_seconds)}
-                                </span>
-                                {task.estimated_minutes && (
-                                  <span
-                                    className={`text-xs ${
-                                      overtime
-                                        ? "text-rose-400"
-                                        : "text-slate-400"
-                                    }`}
-                                  >
-                                    {" "}
-                                    / {fmtShort(task.estimated_minutes * 60)}
-                                  </span>
-                                )}
-                                {overtime && (
-                                  <p className="text-[11px] font-semibold text-rose-600">
-                                    Over estimate
-                                  </p>
-                                )}
-                                {task.status === "completed" && (
-                                  <p className="text-[11px] font-normal text-emerald-700">
-                                    {ended
-                                      ? `Done ${fmtWhen(ended)}`
-                                      : "Done · time not recorded"}
-                                  </p>
-                                )}
-                              </>
-                            )}
-                          </td>
-                          <td
-                            className={`whitespace-nowrap px-4 py-3 text-xs ${
-                              overdue
-                                ? "font-semibold text-rose-600"
-                                : "text-slate-500"
-                            }`}
-                          >
-                            {task.due_date ? fmtDue(task.due_date) : "—"}
-                            {overdue && " · overdue"}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right">
-                            <div className="flex justify-end gap-1.5">
-                              {canEdit && task.status === "for_review" && (
-                                <Button
-                                  className="bg-indigo-600 text-white hover:bg-indigo-700"
-                                  onClick={() => openReview(task)}
-                                  size="sm"
-                                  type="button"
-                                >
-                                  Review
-                                </Button>
-                              )}
-                              {canEdit && !isClosed(task) && (
-                                <>
-                                  <Button
-                                    aria-label="Edit task"
-                                    onClick={() => openEdit(task)}
-                                    size="sm"
-                                    title="Edit task"
-                                    type="button"
-                                    variant="outline"
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    aria-label="Cancel task"
-                                    className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-                                    onClick={() => setCancelTarget(task)}
-                                    size="sm"
-                                    title="Cancel task"
-                                    type="button"
-                                    variant="outline"
-                                  >
-                                    <Ban className="h-4 w-4" />
-                                  </Button>
-                                </>
-                              )}
-                              {canDelete && (
-                                <Button
-                                  aria-label="Delete task"
-                                  className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-                                  disabled={running}
-                                  onClick={() => setDeleteTarget(task)}
-                                  size="sm"
-                                  title={
-                                    running
-                                      ? "This task is running. Cancel it first, then delete it."
-                                      : "Delete task"
-                                  }
-                                  type="button"
-                                  variant="outline"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {visible.slice(0, rowLimit).map((task) => (
+                      <TaskTableRow
+                        canDelete={canDelete}
+                        canEdit={canEdit}
+                        hideTimer={hideTimer}
+                        key={task.id}
+                        offsetMs={offset}
+                        onCancel={setCancelTarget}
+                        onDelete={setDeleteTarget}
+                        onEdit={openEdit}
+                        onHistory={setHistoryTask}
+                        onReview={openReview}
+                        overtime={isOvertime(task, nowMs, hideTimer)}
+                        pauseReason={pauseText(task)}
+                        task={task}
+                        today={today}
+                      />
+                    ))}
 
                     {visible.length === 0 && (
                       <tr>
@@ -2161,6 +2318,19 @@ export default function TaskManagementBoard({
                     )}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {visible.length > rowLimit && (
+              <div className="border-t border-slate-100 p-3">
+                <Button
+                  className="w-full"
+                  onClick={() => setRowLimit((n) => n + TABLE_PAGE)}
+                  type="button"
+                  variant="outline"
+                >
+                  Show more ({visible.length - rowLimit} left)
+                </Button>
               </div>
             )}
 
