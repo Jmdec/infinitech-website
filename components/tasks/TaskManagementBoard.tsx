@@ -6,14 +6,12 @@ import toast from "react-hot-toast";
 import {
   AlertTriangle,
   Ban,
-  Check,
   ChevronDown,
   ClipboardList,
   Loader,
   Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Send,
   Trash2,
@@ -25,6 +23,7 @@ import ProductivityTiles from "@/components/tasks/productivity/ProductivityTiles
 import ProductivityBadge from "@/components/tasks/productivity/ProductivityBadge";
 import DayReport from "@/components/tasks/productivity/DayReport";
 import AiSummary from "@/components/tasks/AiSummary";
+import ReviewDialog from "@/components/tasks/ReviewDialog";
 import type { ProductivityRow } from "@/lib/productivity";
 import { Button } from "@/components/ui/button";
 import {
@@ -2606,97 +2605,28 @@ export default function TaskManagementBoard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open && !reviewing) setReviewTarget(null);
-        }}
-        open={Boolean(reviewTarget)}
-      >
-        <DialogContent className="w-[calc(100%-1.5rem)] max-w-md rounded-2xl border-slate-200 bg-white">
-          <DialogHeader className="text-left">
-            <DialogTitle>Review submitted task</DialogTitle>
-            <DialogDescription>{reviewTarget?.employee_name}</DialogDescription>
-          </DialogHeader>
-
-          {reviewTarget && (
-            <div className="min-w-0 space-y-1 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
-              <p className="whitespace-pre-line break-words text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
-                {reviewTarget.particulars}
-              </p>
-              {reviewTarget.details && (
-                <p className="whitespace-pre-line break-words text-sm text-slate-600 [overflow-wrap:anywhere]">
-                  {reviewTarget.details}
-                </p>
-              )}
-              {latestRemark(reviewTarget) && (
-                <p className="whitespace-pre-line break-words text-xs italic text-slate-600 [overflow-wrap:anywhere]">
-                  Latest: “{latestRemark(reviewTarget)}”
-                </p>
-              )}
-              <p className="text-xs text-slate-500">
-                Submitted{" "}
-                {fmtWhen(reviewTarget.submitted_at ?? reviewTarget.created_at)}
-                {!hideTimer &&
-                  ` · ${fmtShort(reviewTarget.worked_seconds)} worked`}
-              </p>
-            </div>
-          )}
-
-          {reviewTarget && !hideTimer && (
-            <AiSummary
-              url={`/api/admin/task-management/ai/review/${reviewTarget.id}`}
-            />
-          )}
-
-          {reviewError && (
-            <p
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
-              role="alert"
-            >
-              {reviewError}
-            </p>
-          )}
-
-          <textarea
-            aria-label="Review note"
-            className="min-h-[96px] w-full resize-y rounded-md border border-slate-200 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            maxLength={450}
-            onChange={(e) => setReviewNote(e.target.value)}
-            placeholder="Feedback (required if you request a revision)"
-            value={reviewNote}
-          />
-
-          <DialogFooter className="gap-2">
-            <Button
-              className="border-orange-300 text-orange-700 hover:bg-orange-50"
-              disabled={reviewing !== null}
-              onClick={() => void submitReview("revise")}
-              type="button"
-              variant="outline"
-            >
-              {reviewing === "revise" ? (
-                <Loader className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <RotateCcw className="mr-2 h-4 w-4" />
-              )}
-              Request revision
-            </Button>
-            <Button
-              className="bg-emerald-600 text-white hover:bg-emerald-700"
-              disabled={reviewing !== null}
-              onClick={() => void submitReview("accept")}
-              type="button"
-            >
-              {reviewing === "accept" ? (
-                <Loader className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Check className="mr-2 h-4 w-4" />
-              )}
-              Accept
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ReviewDialog
+        error={reviewError}
+        hideTimer={hideTimer}
+        meta={
+          reviewTarget
+            ? `Submitted ${fmtWhen(
+                reviewTarget.submitted_at ?? reviewTarget.created_at,
+              )}${
+                hideTimer
+                  ? ""
+                  : ` · ${fmtShort(reviewTarget.worked_seconds)} worked`
+              }`
+            : ""
+        }
+        note={reviewNote}
+        onClose={() => setReviewTarget(null)}
+        onNoteChange={setReviewNote}
+        onSubmit={(decision) => void submitReview(decision)}
+        remark={reviewTarget ? (latestRemark(reviewTarget) ?? null) : null}
+        reviewing={reviewing}
+        task={reviewTarget}
+      />
       {/* ── Cancel confirmation ── */}
       <Dialog
         onOpenChange={(open) => {
