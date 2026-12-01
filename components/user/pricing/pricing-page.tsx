@@ -480,7 +480,7 @@ const PricingPage = () => {
     const tierButtonClass = (tier: StorageTier) =>
       `rounded-md font-semibold border transition-colors ${
         compact
-          ? "w-full px-2 py-1 text-xs flex items-center justify-between gap-1"
+          ? "w-full px-1 py-1 text-[10px] text-center"
           : "px-3 py-1.5 text-xs"
       } ${
         selected === tier
@@ -504,7 +504,9 @@ const PricingPage = () => {
           {selected === "7" ? " (included)" : " (upgraded)"}
         </p>
         <div
-          className={compact ? "flex flex-col gap-1" : "flex gap-2 flex-wrap"}
+          className={
+            compact ? "grid grid-cols-3 gap-1" : "flex gap-2 flex-wrap"
+          }
         >
           {tiers.map(({ key, label, price }) => (
             <button
@@ -519,17 +521,15 @@ const PricingPage = () => {
               }}
               className={tierButtonClass(key)}
             >
-              {compact ? (
-                <>
-                  <span>{label}</span>
-                  <span className="opacity-80">{price}</span>
-                </>
-              ) : (
-                `${label} (${price})`
-              )}
+              {compact ? label : `${label} (${price})`}
             </button>
           ))}
         </div>
+        {compact && selected !== "7" && (
+  <p className="text-[10px] text-slate-400">
+    {tiers.find((t) => t.key === selected)?.price} add-on
+  </p>
+)}
       </div>
     );
   };
@@ -615,7 +615,7 @@ const PricingPage = () => {
           <div className="mb-5">{controlsRow}</div>
 
           <div
-            className="grid grid-cols-2 auto-rows-fr gap-x-4 gap-y-8 items-stretch pt-4"
+            className="grid grid-cols-2 gap-x-3 gap-y-6 items-stretch pt-4"
             onClick={() => setSelectedCardIndex(null)}
           >
             {currentPlans.map((plan, index) => {
@@ -624,7 +624,11 @@ const PricingPage = () => {
               return (
                 <div
                   key={index}
-                  className="flex flex-col h-full w-full min-w-0 [zoom:0.7] min-[480px]:[zoom:0.85] last:odd:col-span-2 last:odd:w-[calc(50%-0.5rem)] last:odd:justify-self-center [&>*:first-child]:!w-full [&>*:first-child]:!max-w-none [&>*:first-child]:!h-auto [&>*:first-child]:!self-stretch [&>*:first-child]:flex-1"
+                  className={`flex flex-col h-full w-full min-w-0 [&>*:first-child]:!w-full [&>*:first-child]:!max-w-none [&>*:first-child]:flex-1 ${
+                    isSelected
+                      ? "col-span-2"
+                      : "[zoom:0.8] min-[480px]:[zoom:0.9] last:odd:col-span-2 last:odd:w-[calc(50%-0.5rem)] last:odd:justify-self-center"
+                  }`}
                   onClick={(e) => {
                     e.stopPropagation();
                     setSelectedCardIndex(isSelected ? null : index);
