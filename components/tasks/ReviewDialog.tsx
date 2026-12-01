@@ -54,6 +54,25 @@ const CHOICES = [
   },
 ] as const;
 
+// Quick-pick feedback. Edit these lists to change the presets.
+const FEEDBACK_OPTIONS: Record<Decision, string[]> = {
+  revise: [
+    "Please correct the title and resubmit.",
+    "Some parts are missing or incomplete.",
+    "Please follow the instructions in the task details.",
+    "Please double-check for errors and typos.",
+    "Needs more detail.",
+  ],
+  accept: [
+    "Good job!",
+    "Great work, thank you!",
+    "Complete and well done.",
+    "Approved. Keep it up!",
+  ],
+};
+
+const NOTE_MAX = 450;
+
 export default function ReviewDialog({ task, onClose, ...props }: Props) {
   return (
     <Dialog
@@ -96,6 +115,30 @@ function ReviewBody({
   const hasNote = note.trim() !== "";
   const missingNote = decision === "revise" && !hasNote;
 
+  // Switching Accept <-> Needs revision clears the note, so a leftover
+  // "Good job!" never ends up in a revision request (and vice versa).
+  function chooseDecision(value: Decision) {
+    if (value === decision) return;
+    setDecision(value);
+    onNoteChange("");
+  }
+
+  // Click a preset to add it to the note. Click again to remove it.
+  function toggleOption(text: string) {
+    if (note.includes(text)) {
+      onNoteChange(
+        note
+          .replace(text, "")
+          .replace(/\n{2,}/g, "\n")
+          .trim(),
+      );
+      return;
+    }
+    const next = note.trim() ? `${note.trim()}\n${text}` : text;
+    if (next.length > NOTE_MAX) return;
+    onNoteChange(next);
+  }
+
   return (
     <>
       <div className="min-w-0 space-y-1 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
@@ -130,7 +173,7 @@ function ReviewBody({
                 checked={decision === value}
                 className="peer sr-only"
                 name="review-decision"
-                onChange={() => setDecision(value)}
+                onChange={() => chooseDecision(value)}
                 type="radio"
                 value={value}
               />
@@ -160,19 +203,53 @@ function ReviewBody({
               ? "2. What needs to be fixed? (required)"
               : "2. Feedback (optional)"}
           </label>
+
+          {/* Quick feedback options */}
+          <div
+            aria-label="Quick feedback"
+            className="mb-2 flex flex-wrap gap-1.5"
+            role="group"
+          >
+            {FEEDBACK_OPTIONS[decision].map((option) => {
+              const on = note.includes(option);
+              return (
+                <button
+                  aria-pressed={on}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 ${
+                    on
+                      ? decision === "accept"
+                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                        : "border-orange-500 bg-orange-50 text-orange-800"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
+                  }`}
+                  disabled={busy}
+                  key={option}
+                  onClick={() => toggleOption(option)}
+                  type="button"
+                >
+                  {option}
+                </button>
+              );
+            })}
+          </div>
+
           <textarea
             className="min-h-[96px] w-full resize-y rounded-md border border-slate-200 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             disabled={busy}
             id="review-note"
-            maxLength={450}
+            maxLength={NOTE_MAX}
             onChange={(event) => onNoteChange(event.target.value)}
             placeholder={
               decision === "revise"
-                ? "Example: Please correct the title and resubmit."
-                : "Example: Good job!"
+                ? "Pick an option above or type your own note."
+                : "Pick an option above or type your own feedback."
             }
             value={note}
           />
+          <p className="mt-1 text-right text-xs tabular-nums text-slate-400">
+            {note.length}/{NOTE_MAX}
+          </p>
+
           {decision === "accept" && hasNote && (
             <p className="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               You are about to <strong>accept</strong> this task. If your note
