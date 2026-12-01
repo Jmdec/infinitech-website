@@ -285,11 +285,11 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "Timekeeping",
             icon: Fingerprint,
           },
-          {
-            href: "/admin/payroll?tab=contributions",
-            label: "Government References",
-            icon: Building2,
-          },
+          // {
+          //   href: "/admin/payroll?tab=contributions",
+          //   label: "Government References",
+          //   icon: Building2,
+          // },
           {
             href: "/admin/contracts",
             label: "Commissions",
