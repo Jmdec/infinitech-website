@@ -13,7 +13,9 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
+  Lock,
   RefreshCw,
+  Save,
   Search,
   Undo2,
   Upload,
@@ -65,7 +67,82 @@ const FLEX_KEY = "timekeepingFlexibleEmployees";
 // Overtime proof (screenshot / photo / PDF of the approval).
 const MAX_PROOF_MB = 5;
 const MAX_OT_MINS = 24 * 60;
+/* ───────── Draft storage (IndexedDB) ───────── */
+const DRAFT_DB = "timekeepingDrafts";
+const DRAFT_STORE = "drafts";
+const DRAFT_PREFIX = "tkDraft:";
 
+function openDraftDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DRAFT_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(DRAFT_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbGet<T>(key: string): Promise<T | undefined> {
+  const db = await openDraftDb();
+  return new Promise((resolve, reject) => {
+    const r = db.transaction(DRAFT_STORE).objectStore(DRAFT_STORE).get(key);
+    r.onsuccess = () => resolve(r.result as T | undefined);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function idbSet(key: string, value: unknown): Promise<void> {
+  const db = await openDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DRAFT_STORE, "readwrite");
+    tx.objectStore(DRAFT_STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+async function idbDelete(key: string): Promise<void> {
+  const db = await openDraftDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DRAFT_STORE, "readwrite");
+    tx.objectStore(DRAFT_STORE).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+type TkDraftState = {
+  parsedFiles: ParsedFile[];
+  filled: Record<string, true>;
+  firstDays: Record<string, string>;
+  officialStart: string;
+  officialEnd: string;
+  overtime: Record<string, OvertimeEntry>;
+};
+type TkDraft = TkDraftState & { savedAt: string };
+
+// Fingerprint, para malaman kung may unsaved changes.
+const makeSignature = (s: TkDraftState) =>
+  JSON.stringify([
+    s.parsedFiles.map((f) => [f.name, f.rowsUsed]),
+    Object.keys(s.filled).sort(),
+    Object.keys(s.firstDays)
+      .sort()
+      .map((k) => [k, s.firstDays[k]]),
+    s.officialStart,
+    s.officialEnd,
+    Object.keys(s.overtime)
+      .sort()
+      .map((k) => {
+        const o = s.overtime[k];
+        return [k, o.minutes, o.note, o.proof.name, o.proof.size];
+      }),
+  ]);
+
+const EMPTY_SIGNATURE = makeSignature({
+  parsedFiles: [],
+  filled: {},
+  firstDays: {},
+  officialStart: DEFAULT_OFFICIAL_START,
+  officialEnd: DEFAULT_OFFICIAL_END,
+  overtime: {},
+});
 type Tab = "timekeeping" | "history";
 const TABS: { key: Tab; label: string }[] = [
   { key: "timekeeping", label: "Timekeeping" },
@@ -2080,6 +2157,139 @@ export default function TimekeepingPage() {
   const [hired, setHired] = useState<Record<string, string>>({}); // id_number -> date_hired (display only)
   const [masterfile, setMasterfile] = useState<Record<string, Employee>>({}); // id_number -> full record (for avatar)
   const [firstDays, setFirstDays] = useState<Record<string, string>>({});
+  // ── Save (draft) + Submit (lock) ──
+  const periodKey = `${year}-${month}/${cutoff}`;
+  const draftKey = `${DRAFT_PREFIX}${periodKey}`;
+
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftAt, setDraftAt] = useState<string | null>(null);
+  const [draftSnapshot, setDraftSnapshot] = useState(EMPTY_SIGNATURE);
+  const [locked, setLocked] = useState(false);
+  const [lockReady, setLockReady] = useState(false);
+  const readOnly = locked || !draftReady || !lockReady;
+
+  const signature = useMemo(
+    () =>
+      makeSignature({
+        parsedFiles,
+        filled,
+        firstDays,
+        officialStart,
+        officialEnd,
+        overtime,
+      }),
+    [parsedFiles, filled, firstDays, officialStart, officialEnd, overtime],
+  );
+  const draftDirty =
+    !readOnly && parsedFiles.length > 0 && signature !== draftSnapshot;
+
+  const changePeriod = (apply: () => void) => {
+    if (
+      draftDirty &&
+      !window.confirm(
+        "You have unsaved changes. Switch period and discard them?",
+      )
+    )
+      return;
+    apply();
+  };
+
+  // Load the draft of the chosen period (or start empty).
+  useEffect(() => {
+    let cancelled = false;
+    setDraftReady(false);
+
+    (async () => {
+      let d: TkDraft | undefined;
+      try {
+        d = await idbGet<TkDraft>(draftKey);
+      } catch {
+        /* ignore */
+      }
+      if (cancelled) return;
+
+      if (d) {
+        setParsedFiles(d.parsedFiles);
+        setFilled(d.filled);
+        setFirstDays(d.firstDays);
+        setOfficialStart(d.officialStart);
+        setOfficialEnd(d.officialEnd);
+        setOvertime(d.overtime);
+        setDraftAt(d.savedAt);
+        setDraftSnapshot(makeSignature(d));
+      } else {
+        setParsedFiles([]);
+        setFilled({});
+        setFirstDays({});
+        setOfficialStart(DEFAULT_OFFICIAL_START);
+        setOfficialEnd(DEFAULT_OFFICIAL_END);
+        setOvertime({});
+        setDraftAt(null);
+        setDraftSnapshot(EMPTY_SIGNATURE);
+      }
+      setDraftReady(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [draftKey]);
+
+  // Locked = may submitted batch na with the same start + end date.
+  const checkLock = useCallback(async () => {
+    try {
+      const res = await readJson<{
+        data: { start_date: string; end_date: string }[];
+      }>(await adminFetch(SUBMIT_URL, { cache: "no-store" }));
+      setLocked(
+        (res.data ?? []).some(
+          (b) =>
+            dateOnly(b.start_date) === start && dateOnly(b.end_date) === end,
+        ),
+      );
+    } catch {
+      setLocked(false);
+    } finally {
+      setLockReady(true);
+    }
+  }, [start, end]);
+
+  useEffect(() => {
+    setLockReady(false);
+    setLocked(false);
+    void checkLock();
+  }, [checkLock]);
+
+  // Warn kung may unsaved changes at magre-reload.
+  useEffect(() => {
+    if (!draftDirty) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [draftDirty]);
+
+  const handleSaveDraft = async () => {
+    if (readOnly || parsedFiles.length === 0) return;
+    try {
+      const savedAt = new Date().toISOString();
+      await idbSet(draftKey, {
+        parsedFiles,
+        filled,
+        firstDays,
+        officialStart,
+        officialEnd,
+        overtime,
+        savedAt,
+      } satisfies TkDraft);
+      setDraftAt(savedAt);
+      setDraftSnapshot(signature);
+      toast.success("Draft saved.");
+    } catch {
+      toast.error("Could not save the draft.");
+    }
+  };
   /* flexible-schedule employees (saved in this browser) */
   const [flexible, setFlexible] = useState<Record<string, true>>({});
   useEffect(() => {
@@ -2455,7 +2665,7 @@ export default function TimekeepingPage() {
     async (list: FileList | File[] | null | undefined) => {
       const picked = Array.from(list ?? []);
       if (fileInput.current) fileInput.current.value = "";
-      if (!picked.length) return;
+      if (readOnly || !picked.length) return;
 
       const valid: File[] = [];
       for (const f of picked) {
@@ -2510,13 +2720,16 @@ export default function TimekeepingPage() {
         setParsing(false);
       }
     },
-    [],
+    [readOnly],
   );
 
-  const removeFile = (name: string) =>
+  const removeFile = (name: string) => {
+    if (readOnly) return;
     setParsedFiles((cur) => cur.filter((f) => f.name !== name));
+  };
 
   const fillRows = (list: DayRow[]) =>
+    !readOnly &&
     setFilled((cur) => {
       const next = { ...cur };
       list.forEach((r) => {
@@ -2525,6 +2738,7 @@ export default function TimekeepingPage() {
       return next;
     });
   const undoRow = (key: string) =>
+    !readOnly &&
     setFilled((cur) => {
       const next = { ...cur };
       delete next[key];
@@ -2555,14 +2769,14 @@ export default function TimekeepingPage() {
 
   /* overtime actions */
   const saveOvertime = (entry: OvertimeEntry) => {
-    if (!otTarget) return;
+    if (!otTarget || readOnly) return;
     setOvertime((cur) => ({ ...cur, [otTarget.key]: entry }));
     toast.success(`Overtime of ${fmtDuration(entry.minutes)} saved.`);
     setOtTarget(null);
   };
 
   const removeOvertime = () => {
-    if (!otTarget) return;
+    if (!otTarget || readOnly) return;
     setOvertime((cur) => {
       const next = { ...cur };
       delete next[otTarget.key];
@@ -2572,7 +2786,7 @@ export default function TimekeepingPage() {
   };
 
   const submit = async () => {
-    if (!table.size) return;
+    if (!table.size || readOnly) return;
 
     // Proof files are collected here; each record points to its file by index.
     const proofs: File[] = [];
@@ -2624,7 +2838,15 @@ export default function TimekeepingPage() {
           body: form,
         }),
       );
-      toast.success("Timekeeping submitted. See it in the History tab.");
+      toast.success("Timekeeping submitted and locked.");
+      try {
+        await idbDelete(draftKey);
+      } catch {
+        /* ignore */
+      }
+      setDraftAt(null);
+      setDraftSnapshot(signature);
+      setLocked(true);
       await loadOt();
     } catch (error) {
       toast.error(
@@ -2638,21 +2860,24 @@ export default function TimekeepingPage() {
   };
 
   const requestSubmit = () => {
-    if (!table.size) return;
+    if (!table.size || readOnly) return;
 
-    if (totalMissingDays > 0) {
-      setConfirm({
-        title: "Submit with missing punches?",
-        message: `${totalMissingDays} day(s) still have missing punches. Submit anyway?`,
-        confirmLabel: "Submit anyway",
-        onConfirm: () => {
-          setConfirm(null);
-          void submit();
-        },
-      });
-      return;
-    }
-    void submit();
+    setConfirm({
+      title:
+        totalMissingDays > 0
+          ? "Submit with missing punches?"
+          : "Submit timekeeping?",
+      message:
+        (totalMissingDays > 0
+          ? `${totalMissingDays} day(s) still have missing punches. `
+          : "") +
+        `Once submitted, ${cutoffLabel(year, month, cutoff)} ${MONTHS[month - 1]} ${year} will be locked.`,
+      confirmLabel: "Submit",
+      onConfirm: () => {
+        setConfirm(null);
+        void submit();
+      },
+    });
   };
 
   const selectedPerson = people[selectedId];
@@ -2694,6 +2919,7 @@ export default function TimekeepingPage() {
           {tab === "timekeeping" && (
             <Button
               className="h-11 shrink-0 bg-white px-5 font-semibold text-blue-700 shadow-md hover:bg-blue-50"
+              disabled={readOnly}
               onClick={() => fileInput.current?.click()}
             >
               <Upload className="mr-2 h-4 w-4" />
@@ -2736,6 +2962,22 @@ export default function TimekeepingPage() {
       ) : (
         <>
           {/* Period + upload */}
+          {locked && (
+            <div className="flex items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100">
+                <Lock className="h-5 w-5 text-amber-700" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-amber-900">
+                  Timekeeping {cutoffLabel(year, month, cutoff)} ·{" "}
+                  {MONTHS[month - 1]} {year} is already submitted
+                </p>
+                <p className="text-xs text-amber-800">
+                  View only. Open the History tab to see the records.
+                </p>
+              </div>
+            </div>
+          )}
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <Card className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h2 className="mb-4 flex items-center gap-2 text-base font-semibold text-slate-900">
@@ -2749,7 +2991,9 @@ export default function TimekeepingPage() {
                 <div className="col-span-2 flex flex-wrap items-center gap-3">
                   <Select
                     value={String(month)}
-                    onValueChange={(v) => setMonth(Number(v))}
+                    onValueChange={(v) =>
+                      changePeriod(() => setMonth(Number(v)))
+                    }
                   >
                     <SelectTrigger className="h-10 w-[130px]">
                       <SelectValue />
@@ -2768,7 +3012,9 @@ export default function TimekeepingPage() {
 
                   <Select
                     value={String(year)}
-                    onValueChange={(v) => setYear(Number(v))}
+                    onValueChange={(v) =>
+                      changePeriod(() => setYear(Number(v)))
+                    }
                   >
                     <SelectTrigger className="h-10 w-[90px]">
                       <SelectValue />
@@ -2796,7 +3042,7 @@ export default function TimekeepingPage() {
                         }`}
                         type="button"
                         variant="ghost"
-                        onClick={() => setCutoff(c)}
+                        onClick={() => changePeriod(() => setCutoff(c))}
                       >
                         {cutoffLabel(year, month, c)}
                       </Button>
@@ -2877,7 +3123,7 @@ export default function TimekeepingPage() {
                   </p>
                   <Button
                     className="mt-1 bg-[#0e7490] text-white hover:bg-[#0c4a6e]"
-                    disabled={parsing}
+                    disabled={parsing || readOnly}
                     onClick={() => fileInput.current?.click()}
                   >
                     Choose Excel file(s)
@@ -2906,7 +3152,7 @@ export default function TimekeepingPage() {
                     </div>
                     <Button
                       variant="outline"
-                      disabled={parsing}
+                      disabled={parsing || readOnly}
                       onClick={() => fileInput.current?.click()}
                     >
                       {parsing ? (
@@ -3038,7 +3284,11 @@ export default function TimekeepingPage() {
                     complete.
                   </p>
                   {Object.keys(filled).length > 0 && (
-                    <Button variant="outline" onClick={() => setFilled({})}>
+                    <Button
+                      disabled={readOnly}
+                      variant="outline"
+                      onClick={() => !readOnly && setFilled({})}
+                    >
                       <Undo2 className="mr-2 h-4 w-4" /> Undo all auto-fill
                     </Button>
                   )}
@@ -3477,16 +3727,44 @@ export default function TimekeepingPage() {
                         </div>
                       ))}
                     </div>
-                    <Button
-                      className="bg-[#0e7490] text-white hover:bg-[#0c4a6e]"
-                      disabled={saving}
-                      onClick={requestSubmit}
-                    >
-                      {saving ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : null}
-                      Submit timekeeping
-                    </Button>
+                    {locked ? (
+                      <span className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-green-50 px-3 text-sm font-medium text-green-700 ring-1 ring-green-200">
+                        <Lock className="h-4 w-4" />
+                        Submitted
+                      </span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-slate-500">
+                          {draftDirty ? (
+                            <span className="text-amber-600">
+                              Unsaved changes
+                            </span>
+                          ) : draftAt ? (
+                            <>Draft saved {fmtStamp(draftAt)}</>
+                          ) : null}
+                        </span>
+                        <Button
+                          disabled={!draftDirty || saving}
+                          variant="outline"
+                          onClick={() => void handleSaveDraft()}
+                        >
+                          <Save className="mr-2 h-4 w-4" />
+                          Save
+                        </Button>
+                        <Button
+                          className="bg-[#0e7490] text-white hover:bg-[#0c4a6e]"
+                          disabled={saving || readOnly}
+                          onClick={requestSubmit}
+                        >
+                          {saving ? (
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          ) : (
+                            <Lock className="mr-2 h-4 w-4" />
+                          )}
+                          {saving ? "Submitting..." : "Submit"}
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </Card>
               </div>

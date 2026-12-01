@@ -134,7 +134,17 @@ const TIMEKEEPING_URL = "/api/admin/timekeeping";
 
 type Cutoff = "1-15" | "16-30";
 type ContribKind = "sss" | "philhealth" | "pagibig";
+
 const CONTRIB_OFF_KEY = "payrollContributionOff";
+const DRAFT_PREFIX = "payrollDraft:";
+
+const stableInputs = (o: Record<string, RowInput>) =>
+  JSON.stringify(
+    Object.keys(o)
+      .sort()
+      .map((k) => [k, o[k]]),
+  );
+
 type Tab = "payroll" | "payslip" | "history" | "contributions";
 type View = "form" | "table";
 
@@ -1815,8 +1825,59 @@ export default function PayrollPage() {
   const cutoffDays = cutoffWorkingDays(year, month, cutoff);
 
   const locked = Boolean(lockedMap[periodKey]);
-  // Inputs are not editable while locked, or while the saved data is loading.
   const readOnly = locked || !periodReady;
+
+  const [draftAt, setDraftAt] = useState<string | null>(null);
+  const [draftSnapshot, setDraftSnapshot] = useState("");
+
+  const periodInputs = useMemo(() => {
+    const prefix = `${periodKey}:`;
+    const out: Record<string, RowInput> = {};
+    for (const [k, v] of Object.entries(inputs)) {
+      if (k.startsWith(prefix)) out[k] = v;
+    }
+    return out;
+  }, [inputs, periodKey]);
+
+  const draftDirty =
+    !locked &&
+    periodReady &&
+    Object.keys(periodInputs).length > 0 &&
+    stableInputs(periodInputs) !== draftSnapshot;
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`${DRAFT_PREFIX}${periodKey}`);
+      if (!raw) {
+        setDraftAt(null);
+        setDraftSnapshot("");
+        return;
+      }
+      const draft = JSON.parse(raw);
+      setInputs((prev) => ({ ...draft.inputs, ...prev }));
+      setDraftAt(draft.savedAt);
+      setDraftSnapshot(stableInputs(draft.inputs));
+    } catch {
+      setDraftAt(null);
+      setDraftSnapshot("");
+    }
+  }, [periodKey]);
+
+  const handleSaveDraft = () => {
+    if (locked || !periodReady) return;
+    try {
+      const savedAt = new Date().toISOString();
+      localStorage.setItem(
+        `${DRAFT_PREFIX}${periodKey}`,
+        JSON.stringify({ savedAt, inputs: periodInputs }),
+      );
+      setDraftAt(savedAt);
+      setDraftSnapshot(stableInputs(periodInputs));
+      toast.success(`Draft ${period} saved.`);
+    } catch {
+      toast.error("Could not save the draft.");
+    }
+  };
 
   // ── auth + fetch (same pattern as the masterfile page) ──
   useEffect(() => {
@@ -2424,6 +2485,14 @@ export default function PayrollPage() {
   const handleSave = async () => {
     if (locked) return;
 
+    if (
+      !window.confirm(
+        `Submit payroll ${period}? It will be locked and payslips will be generated.`,
+      )
+    ) {
+      return;
+    }
+
     const active = employees.filter(inPeriod);
 
     if (active.length === 0) return;
@@ -2476,10 +2545,14 @@ export default function PayrollPage() {
           };
         }),
       });
-      toast.success(`Payroll ${period} saved.`);
+      toast.success(`Payroll ${period} submitted.`);
       setSavedEntries(await fetchPayroll(year, month, cutoff));
 
-      // Final save: lock the period again.
+      // Submitted: the draft is no longer needed.
+      localStorage.removeItem(`${DRAFT_PREFIX}${periodKey}`);
+      setDraftAt(null);
+      setDraftSnapshot("");
+
       delete overriddenRef.current[periodKey];
       setLockedMap((prev) => ({ ...prev, [periodKey]: true }));
 
@@ -2962,21 +3035,44 @@ export default function PayrollPage() {
                       </Button>
                     </div>
                   ) : (
-                    <Button
-                      className="ml-auto h-10 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
-                      disabled={
-                        saving || loading || !periodReady || rows.length === 0
-                      }
-                      type="button"
-                      onClick={handleSave}
-                    >
-                      {saving ? (
-                        <Loader className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-slate-500">
+                        {draftDirty ? (
+                          <span className="text-amber-600">
+                            Unsaved changes
+                          </span>
+                        ) : draftAt ? (
+                          <>Draft saved {formatUpdated(draftAt)}</>
+                        ) : null}
+                      </span>
+
+                      <Button
+                        className="h-10"
+                        disabled={!draftDirty || saving || !periodReady}
+                        type="button"
+                        variant="outline"
+                        onClick={handleSaveDraft}
+                      >
                         <Save className="mr-2 h-4 w-4" />
-                      )}
-                      {saving ? "Saving..." : "Save payroll"}
-                    </Button>
+                        Save
+                      </Button>
+
+                      <Button
+                        className="h-10 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
+                        disabled={
+                          saving || loading || !periodReady || rows.length === 0
+                        }
+                        type="button"
+                        onClick={handleSave}
+                      >
+                        {saving ? (
+                          <Loader className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Lock className="mr-2 h-4 w-4" />
+                        )}
+                        {saving ? "Submitting..." : "Submit"}
+                      </Button>
+                    </div>
                   ))}
               </div>
 
