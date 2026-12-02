@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { adminFetch } from "@/lib/admin-fetch";
+import { parseServerDate } from "@/lib/time";
 
 type DoneTask = {
   id: number;
@@ -63,7 +64,7 @@ const fmtShort = (seconds: number) => {
 
 const fmtStamp = (value?: string | null) =>
   value
-    ? new Date(value).toLocaleString("en-US", {
+    ? parseServerDate(value).toLocaleString("en-US", {
         timeZone: MANILA_TZ,
         month: "short",
         day: "numeric",
@@ -73,7 +74,7 @@ const fmtStamp = (value?: string | null) =>
     : "—";
 
 const fmtTime = (value: string) =>
-  new Date(value).toLocaleTimeString("en-US", {
+  parseServerDate(value).toLocaleTimeString("en-US", {
     timeZone: MANILA_TZ,
     hour: "numeric",
     minute: "2-digit",
@@ -412,7 +413,7 @@ export default function CompletedCalendar({
                   {task.particulars}
                 </p>
                 {task.last_remark && (
-                  <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs italic text-slate-500">
+                  <p className="mt-0.5 whitespace-pre-line break-words text-xs italic text-slate-500 [overflow-wrap:anywhere]">
                     “{task.last_remark}”
                   </p>
                 )}
@@ -482,6 +483,29 @@ export default function CompletedCalendar({
                   )}
                 </div>
 
+                <p className="pt-1 text-xs font-semibold text-slate-900">
+                  Comments, notes & progress updates
+                </p>
+
+                {/* Latest remark, kung wala ito sa listahan ng updates */}
+                {task.last_remark &&
+                  !(task.updates ?? []).some(
+                    (update) => update.remarks === task.last_remark,
+                  ) && (
+                    <div className="rounded-lg bg-blue-50 px-3 py-2">
+                      <p className="text-xs font-semibold text-blue-800">
+                        Latest note
+                      </p>
+                      <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-700 [overflow-wrap:anywhere]">
+                        {task.last_remark}
+                      </p>
+                    </div>
+                  )}
+
+                {!task.last_remark && (task.updates ?? []).length === 0 && (
+                  <p className="text-sm text-slate-400">No notes saved.</p>
+                )}
+
                 {(task.updates ?? []).map((update, index) => (
                   <div
                     className="min-w-0 rounded-lg bg-slate-50 px-3 py-2"
@@ -500,6 +524,11 @@ export default function CompletedCalendar({
                         <span className="text-slate-400">No remarks</span>
                       )}
                     </p>
+                    {update.updated_by_name && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        by {update.updated_by_name}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
