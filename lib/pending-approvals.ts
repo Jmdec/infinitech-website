@@ -49,7 +49,12 @@ export const isCeo = (e: EmployeeRow) =>
 // DAGDAG, sa ilalim ng isCeo
 export const isHead = (e: EmployeeRow) =>
   /\b(head|director)\b/.test(norm(e.position));
+// Admin / Admin Assistant: kita lahat ng request
+export const isAdminStaff = (e: EmployeeRow) =>
+  /\badmin/.test(norm(e.position));
 
+export const seesAllRequests = (e: EmployeeRow) =>
+  isCeoEA(e) || isCeo(e) || isAdminStaff(e);
 export const rank = (e: EmployeeRow) =>
   isHead(e) ? 3 : isManager(e) ? 2 : isSupervisor(e) ? 1 : 0;
 
@@ -66,7 +71,7 @@ export function canApprove(
   if (isCeoEA(requester)) return isCeo(approver);
 
   // EA and CEO see everyone else's
-  if (isCeoEA(approver) || isCeo(approver)) return true;
+  if (seesAllRequests(approver)) return true;
 
   // Same department, higher rank
   return (

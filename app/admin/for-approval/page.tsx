@@ -14,7 +14,10 @@ import {
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { notifyApprovalsChanged } from "@/lib/pending-approvals";
+import {
+  notifyApprovalsChanged,
+  seesAllRequests,
+} from "@/lib/pending-approvals";
 
 /* ───────── constants & types ───────── */
 
@@ -684,7 +687,7 @@ function LeaveReviewDialog({
               </Button>
               <Button
                 className="whitespace-nowrap border-sky-300 text-sky-800 hover:bg-sky-50"
-               disabled={!!busy || !canAct || !approver}
+                disabled={!!busy || !canAct || !approver}
                 size="sm"
                 variant="outline"
                 onClick={() => void decide(APPROVED_NO_PAY)}
@@ -696,7 +699,7 @@ function LeaveReviewDialog({
               </Button>
               <Button
                 className="whitespace-nowrap bg-emerald-600 text-white hover:bg-emerald-700"
-                 disabled={!!busy || !canAct || !approver || creditsLocked}
+                disabled={!!busy || !canAct || !approver || creditsLocked}
                 size="sm"
                 title={
                   creditsLocked && !creditLoading
@@ -995,7 +998,8 @@ export default function ForApprovalPage() {
           s.id;
         setMyEmployeeId(id ? Number(id) : null);
         setIsSuperadmin(s.is_superadmin === true);
-      } catch {        setMyEmployeeId(null);
+      } catch {
+        setMyEmployeeId(null);
       } finally {
         setSessionLoaded(true);
       }
@@ -1074,7 +1078,7 @@ export default function ForApprovalPage() {
   );
   const myName = me?.name ?? null;
   // EA o CEO: walang limitasyon, kita lahat.
- const seesAll = isSuperadmin || (!!me && (isCeoEA(me) || isCeo(me)));
+  const seesAll = isSuperadmin || (!!me && seesAllRequests(me));
 
   const isMine = useCallback(
     (employeeNumber: string) => {
@@ -1084,13 +1088,10 @@ export default function ForApprovalPage() {
       // Request ng EA: CEO (o superadmin) lang
       if (requester && isCeoEA(requester)) {
         return (
-          isSuperadmin ||
-          (myEmployeeId !== null && approverId === myEmployeeId)
+          isSuperadmin || (myEmployeeId !== null && approverId === myEmployeeId)
         );
       }
-      return (
-        seesAll || (myEmployeeId !== null && approverId === myEmployeeId)
-      );
+      return seesAll || (myEmployeeId !== null && approverId === myEmployeeId);
     },
     [approverFor, employeeByNumber, myEmployeeId, seesAll, isSuperadmin],
   );
@@ -1257,11 +1258,13 @@ export default function ForApprovalPage() {
           name={nameOf(reviewing.employee_number)}
           req={reviewing}
           approver={approverFor(reviewing.employee_number)}
-         canAct={
+          canAct={
             (isSuperadmin ||
+              (!!me && seesAllRequests(me)) ||
               approverFor(reviewing.employee_number)?.id === myEmployeeId) &&
             !(me && reviewing.employee_number === me.employee_id)
-          }          onClose={() => setReviewing(null)}
+          }
+          onClose={() => setReviewing(null)}
           onDecide={decideOt}
         />
       )}
@@ -1272,8 +1275,9 @@ export default function ForApprovalPage() {
           name={nameOf(reviewingLeave.employee_number)}
           leave={reviewingLeave}
           approver={approverFor(reviewingLeave.employee_number)}
-         canAct={
+          canAct={
             (isSuperadmin ||
+              (!!me && seesAllRequests(me)) ||
               approverFor(reviewingLeave.employee_number)?.id ===
                 myEmployeeId) &&
             !(me && reviewingLeave.employee_number === me.employee_id)
