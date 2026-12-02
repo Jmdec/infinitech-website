@@ -506,6 +506,7 @@ export const NAV_DIRECTORY_BY_HREF: Record<string, string> = {
   "/admin/coe-requests": "clearance_form",
   "/admin/my-coe": "my_coe",
   "/admin/payroll": "payroll",
+  "/admin/duesCollection": "dues_collection",
   // New pages
   "/admin/evaluation-monitoring": "evaluations",
   "/admin/leave-credits": "leave_credits",
