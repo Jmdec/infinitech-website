@@ -79,6 +79,9 @@ const fmtTime = (value: string) =>
     minute: "2-digit",
   });
 
+const fmtDay = (key: string) =>
+  format(new Date(`${key}T00:00:00`), "EEEE, MMM d, yyyy");
+
 async function getJson(url: string) {
   const response = await adminFetch(url, { cache: "no-store" });
   const result = await response.json().catch(() => ({}));
@@ -102,7 +105,7 @@ export default function CompletedCalendar({
   const [loadingYear, setLoadingYear] = useState(false);
   const [loadingDay, setLoadingDay] = useState(false);
   const [error, setError] = useState("");
-  const [openTask, setOpenTask] = useState<DoneTask | null>(null);
+  const [showDay, setShowDay] = useState(false);
 
   const yearCache = useRef(new Map<string, Record<string, number>>());
   const dayCache = useRef(new Map<string, DoneTask[]>());
@@ -122,6 +125,7 @@ export default function CompletedCalendar({
     const hit = yearCache.current.get(key);
     if (hit) {
       setCounts(hit);
+      setLoadingYear(false);
       return;
     }
 
@@ -154,12 +158,14 @@ export default function CompletedCalendar({
   useEffect(() => {
     if (!selected) {
       setDayTasks([]);
+      setLoadingDay(false);
       return;
     }
     const key = `${version}:${selected}`;
     const hit = dayCache.current.get(key);
     if (hit) {
       setDayTasks(hit);
+      setLoadingDay(false);
       return;
     }
 
@@ -205,6 +211,11 @@ export default function CompletedCalendar({
         0,
       ),
     [counts, month],
+  );
+
+  const dayTotalSeconds = dayTasks.reduce(
+    (sum, task) => sum + task.worked_seconds,
+    0,
   );
 
   const atCurrentMonth = isSameMonth(month, today);
@@ -349,10 +360,8 @@ export default function CompletedCalendar({
 
         {/* Selected day */}
         <div className="max-h-[420px] overflow-y-auto p-4">
-          <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900">
-            {selected
-              ? format(new Date(`${selected}T00:00:00`), "EEEE, MMM d, yyyy")
-              : "Pick a day"}
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <span>{selected ? fmtDay(selected) : "Pick a day"}</span>
             {selected && !loadingDay && (
               <span className="font-normal text-slate-500">
                 · {dayTasks.length}
@@ -361,7 +370,16 @@ export default function CompletedCalendar({
             {loadingDay && (
               <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
             )}
-          </p>
+            {!loadingDay && dayTasks.length > 0 && (
+              <button
+                className="ml-auto shrink-0 text-xs font-medium text-blue-700 hover:underline"
+                onClick={() => setShowDay(true)}
+                type="button"
+              >
+                View all
+              </button>
+            )}
+          </div>
 
           {error && (
             <p
@@ -386,126 +404,111 @@ export default function CompletedCalendar({
 
           <ul className="space-y-2">
             {dayTasks.map((task) => (
-              <li key={task.id}>
-                <button
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-left transition hover:border-blue-300 hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  onClick={() => setOpenTask(task)}
-                  type="button"
-                >
-                  <p className="text-sm font-medium text-slate-900">
-                    {task.particulars}
+              <li
+                className="rounded-xl border border-slate-200 px-3 py-2.5"
+                key={task.id}
+              >
+                <p className="break-words text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
+                  {task.particulars}
+                </p>
+                {task.last_remark && (
+                  <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs italic text-slate-500">
+                    “{task.last_remark}”
                   </p>
-                  {task.last_remark && (
-                    <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-xs italic text-slate-500">
-                      “{task.last_remark}”
-                    </p>
-                  )}
-                  <p className="mt-1 flex items-center justify-between gap-2 text-xs tabular-nums text-slate-500">
-                    <span>
-                      {hideTimer
-                        ? `Started ${fmtStamp(task.started_at)} · Ended ${fmtStamp(task.completed_at)}`
-                        : `${fmtShort(task.worked_seconds)} · done ${fmtTime(task.completed_at)}`}
-                    </span>
-                    <span className="font-medium text-blue-700">View</span>
-                  </p>
-                </button>
+                )}
+                <p className="mt-1 text-xs tabular-nums text-slate-500">
+                  {hideTimer
+                    ? `Started ${fmtStamp(task.started_at)} · Ended ${fmtStamp(task.completed_at)}`
+                    : `${fmtShort(task.worked_seconds)} · done ${fmtTime(task.completed_at)}`}
+                </p>
               </li>
             ))}
           </ul>
         </div>
       </div>
 
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) setOpenTask(null);
-        }}
-        open={Boolean(openTask)}
-      >
-        <DialogContent className="flex max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-lg flex-col rounded-2xl border-slate-200 bg-white">
+      {/* One modal with every completed task of the selected day */}
+      <Dialog onOpenChange={setShowDay} open={showDay}>
+        <DialogContent className="flex max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-2xl flex-col rounded-2xl border-slate-200 bg-white">
           <DialogHeader className="text-left">
-            <DialogTitle>Completed task</DialogTitle>
+            <DialogTitle>
+              {selected ? fmtDay(selected) : "Completed tasks"}
+            </DialogTitle>
             <DialogDescription>
-              {openTask ? `Done ${fmtStamp(openTask.completed_at)}` : ""}
+              {dayTasks.length} completed{" "}
+              {dayTasks.length === 1 ? "task" : "tasks"}
+              {!hideTimer && ` · ${fmtShort(dayTotalSeconds)} total`}
             </DialogDescription>
           </DialogHeader>
 
-          {openTask && (
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden">
-              <div className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden">
+            {dayTasks.map((task) => (
+              <div
+                className="min-w-0 space-y-2 rounded-xl border border-slate-200 px-4 py-3"
+                key={task.id}
+              >
                 <p className="whitespace-pre-line break-words text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
-                  {openTask.particulars}
-                  {openTask.priority === "urgent" && (
+                  {task.particulars}
+                  {task.priority === "urgent" && (
                     <span className="ml-2 text-xs font-semibold text-rose-600">
                       Urgent
                     </span>
                   )}
                 </p>
-                {openTask.details && (
+                {task.details && (
                   <p className="whitespace-pre-line break-words text-sm text-slate-600 [overflow-wrap:anywhere]">
-                    {openTask.details}
+                    {task.details}
                   </p>
                 )}
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
-                  <span>Started {fmtStamp(openTask.started_at)}</span>
-                  <span>Ended {fmtStamp(openTask.completed_at)}</span>
+                  <span>Started {fmtStamp(task.started_at)}</span>
+                  <span>Ended {fmtStamp(task.completed_at)}</span>
                   {!hideTimer && (
                     <span className="tabular-nums">
-                      Time {fmtShort(openTask.worked_seconds)}
-                      {openTask.estimated_minutes
-                        ? ` of ${fmtShort(openTask.estimated_minutes * 60)}`
+                      Time {fmtShort(task.worked_seconds)}
+                      {task.estimated_minutes
+                        ? ` of ${fmtShort(task.estimated_minutes * 60)}`
                         : ""}
                     </span>
                   )}
-                  {openTask.due_date && (
+                  {task.due_date && (
                     <span>
                       Due{" "}
                       {format(
-                        new Date(`${openTask.due_date.slice(0, 10)}T00:00:00`),
+                        new Date(`${task.due_date.slice(0, 10)}T00:00:00`),
                         "MMM d",
                       )}
                     </span>
                   )}
                 </div>
-              </div>
 
-              <div>
-                <p className="mb-2 text-sm font-semibold text-slate-900">
-                  Notes & progress updates
-                </p>
-                {(openTask.updates ?? []).length === 0 && (
-                  <p className="py-4 text-center text-sm text-slate-500">
-                    No notes were saved for this task.
-                  </p>
-                )}
-                <div className="space-y-2">
-                  {openTask.updates?.map((update, index) => (
-                    <div
-                      className="min-w-0 overflow-hidden rounded-xl border border-slate-200 px-4 py-3"
-                      key={`${update.created_at}-${index}`}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-sm font-semibold tabular-nums text-slate-900">
-                          {update.progress}%
-                        </span>
-                        <span className="text-xs text-slate-500">
-                          {fmtStamp(update.created_at)}
-                        </span>
-                      </div>
-                      <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-700 [overflow-wrap:anywhere]">
-                        {update.remarks || (
-                          <span className="text-slate-400">No remarks</span>
-                        )}
-                      </p>
+                {(task.updates ?? []).map((update, index) => (
+                  <div
+                    className="min-w-0 rounded-lg bg-slate-50 px-3 py-2"
+                    key={`${update.created_at}-${index}`}
+                  >
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-semibold tabular-nums text-slate-900">
+                        {update.progress}%
+                      </span>
+                      <span className="text-slate-500">
+                        {fmtStamp(update.created_at)}
+                      </span>
                     </div>
-                  ))}
-                </div>
+                    <p className="mt-1 whitespace-pre-line break-words text-sm text-slate-700 [overflow-wrap:anywhere]">
+                      {update.remarks || (
+                        <span className="text-slate-400">No remarks</span>
+                      )}
+                    </p>
+                  </div>
+                ))}
               </div>
-            </div>
-          )}
+            ))}
+          </div>
 
           <DialogFooter>
             <Button
-              onClick={() => setOpenTask(null)}
+              onClick={() => setShowDay(false)}
               type="button"
               variant="outline"
             >
