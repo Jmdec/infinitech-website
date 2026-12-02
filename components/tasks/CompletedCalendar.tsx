@@ -34,6 +34,7 @@ import { parseServerDate } from "@/lib/time";
 
 type DoneTask = {
   id: number;
+  project?: string | null;
   particulars: string;
   details?: string | null;
   priority?: "normal" | "urgent";
@@ -409,6 +410,11 @@ export default function CompletedCalendar({
                 className="rounded-xl border border-slate-200 px-3 py-2.5"
                 key={task.id}
               >
+                {task.project && (
+                  <p className="break-words text-xs font-semibold uppercase tracking-wide text-blue-700 [overflow-wrap:anywhere]">
+                    {task.project}
+                  </p>
+                )}
                 <p className="break-words text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
                   {task.particulars}
                 </p>
@@ -448,6 +454,11 @@ export default function CompletedCalendar({
                 className="min-w-0 space-y-2 rounded-xl border border-slate-200 px-4 py-3"
                 key={task.id}
               >
+                {task.project && (
+                  <p className="break-words text-xs font-semibold uppercase tracking-wide text-blue-700 [overflow-wrap:anywhere]">
+                    {task.project}
+                  </p>
+                )}
                 <p className="whitespace-pre-line break-words text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
                   {task.particulars}
                   {task.priority === "urgent" && (
