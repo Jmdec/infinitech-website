@@ -44,6 +44,21 @@ const todayISO = () => new Date().toLocaleDateString("en-CA");
 // certificate has ever been issued.
 const DEFAULT_CERTIFICATE_NO = "CL - 0056";
 
+// Pulls the 4-digit number out of anything like "CL - 0061", "CL_-_0061",
+// "CL-0061" and returns "CL-0061". Null if no number is found.
+const normalizeCertNo = (raw: string | null | undefined): string | null => {
+  if (!raw) return null;
+  const m = /CL\D*(\d+)/i.exec(raw);
+  return m ? `CL-${m[1].padStart(4, "0")}` : null;
+};
+
+// Characters Windows/macOS don't allow in file names.
+const safeFilePart = (s: string) =>
+  s
+    .replace(/[\\/:*?"<>|]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
 export function ClearanceCertificateDialog({
   open,
   onOpenChange,
@@ -165,12 +180,21 @@ export function ClearanceCertificateDialog({
         );
       }
 
-      // The route names the file (CL_-_0056_-_Full_Name.pdf) in Content-Disposition.
+      // The actual certificate number assigned by Laravel comes back in the
+      // Content-Disposition filename (e.g. CL_-_0061_-_Full_Name.pdf). We take
+      // just the number from it and build our own clean name:
+      //   CL-0061_Full Name.pdf
       const disposition = response.headers.get("Content-Disposition") ?? "";
-      const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-      const filename = match
-        ? decodeURIComponent(match[1])
-        : `Clearance_Certificate_${employee.id_number}.${format}`;
+      const match =
+        /filename\*=UTF-8''([^;]+)/i.exec(disposition) ??
+        /filename="?([^";]+)"?/i.exec(disposition);
+      const serverName = match ? decodeURIComponent(match[1]) : "";
+      const certNo =
+        normalizeCertNo(serverName) ?? normalizeCertNo(nextCertificateNo);
+      const fullName = safeFilePart(getFullName(employee));
+      const filename = certNo
+        ? `${certNo}_${fullName}.${format}`
+        : `Clearance_${fullName}.${format}`;
 
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
