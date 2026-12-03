@@ -54,12 +54,12 @@ import {
  *   Last cut-off       = 1-15 if the last day is on the 1st-15th,
  *                        16-end if it is on the 16th or later.
  *
- *   Salary computation (same rules as the Payroll page, cut at the last day)
- *     Basic pay        = (monthly rate / 2) x (working days covered / working
- *                        days of the cut-off)
- *     De minimis       = (de minimis / 2)   x (same ratio)
+ *   Salary computation (same as the final pay sheet: the WHOLE last cut-off)
+ *     Basic pay        = monthly rate / 2 (full cut-off)
+ *     De minimis       = de minimis / 2 (full cut-off)
  *     Daily rate       = (monthly rate + de minimis) / working days of month
- *     Meal allowance   = (days covered - LWOP days, whole days) x meal rate
+ *     Meal allowance   = (working days of the cut-off - LWOP days, whole days)
+ *                        x meal rate
  *     Communication    = "load" allowance, 1st cut-off (1-15) only
  *     Overtime         = hourly x 125% x hours
  *     Rest day         = same formula as Payroll
@@ -561,17 +561,16 @@ function computeFinal(
   const dailyRate = round2(dailyRaw);
   const hourlyRate = dailyRate / HOURS_PER_DAY;
 
-  // Semi-monthly pay, cut at the last working day.
-  const ratio =
-    p.cutoffDays > 0 ? Math.min(1, p.coveredDays / p.cutoffDays) : 0;
-  const basicPay = round2((monthlyRate / 2) * ratio);
-  const basicRate =
-    p.cutoffDays > 0 ? round2(monthlyRate / 2 / p.cutoffDays) : 0;
-  const deMinimis = round2((deMinimisMonthly / 2) * ratio);
+  // Full semi-monthly pay (whole cut-off, like the final pay sheet).
+  // Absences are deducted through LWOP, not by cutting the basic pay.
+  const basicPay = round2(monthlyRate / 2);
+  const basicRate = basicPay;
+  const deMinimis = round2(deMinimisMonthly / 2);
 
+  // Meal allowance for the whole cut-off, minus LWOP days.
   const lwopDays = num(input.lwopDays);
   const mealRate = findAllowance(employee, "meal");
-  const mealDays = Math.max(0, Math.floor(p.coveredDays - lwopDays));
+  const mealDays = Math.max(0, Math.floor(p.cutoffDays - lwopDays));
   const mealAllowance = round2(mealDays * mealRate);
 
   // "Communication allowance" = load allowance, 1st cut-off only.
@@ -721,7 +720,7 @@ const buildSlip = (
   earnings: [
     {
       label: "Basic Pay (day/s)",
-      units: units(p.coveredDays),
+      units: units(p.cutoffDays),
       rate: r.basicRate,
       amount: r.basicPay,
     },
@@ -2461,10 +2460,8 @@ export default function FinalPayPage() {
                             <>
                               <div className="space-y-0.5">
                                 <Line
-                                  label={`Basic pay (${calcPeriod.coveredDays} ${
-                                    calcPeriod.coveredDays === 1
-                                      ? "day"
-                                      : "days"
+                                  label={`Basic pay (${calcPeriod.cutoffDays} ${
+                                    calcPeriod.cutoffDays === 1 ? "day" : "days"
                                   })`}
                                   value={money(r.basicPay)}
                                 />
