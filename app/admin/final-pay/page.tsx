@@ -78,6 +78,9 @@ import {
  *     manual amount > saved payroll amount > computed from this final pay.
  *
  *   Unused leave credits = daily rate (not rounded) x unused leave days
+ *     Days are AUTO from the Leave Credits page (remaining credits of the
+ *     year) when the field is blank. 0 if already converted to cash, or if
+ *     not yet eligible on the last working day. Type a number to override.
  *
  *   SAVING
  *     Save draft = stored in the database, still editable.
@@ -88,6 +91,7 @@ import {
 const API = "/api/admin/thirteenth-month";
 const FINAL_API = "/api/admin/final-pay";
 const TIMEKEEPING_URL = "/api/admin/timekeeping";
+const LEAVE_CREDITS_URL = "/api/admin/leave-credits";
 
 const COMPANY_NAME = "ABIC REALTY CORPORATION";
 const COMPANY_ADDRESS =
@@ -227,6 +231,21 @@ type TkRecord = {
 type TkState = {
   status: "loading" | "ready" | "none" | "error";
   records: TkRecord[];
+};
+
+// ── Leave credits (read-only, from the Leave Credits page) ──
+type LeaveCreditRow = {
+  id: number;
+  eligible: boolean;
+  eligible_on: string;
+  credits: number;
+  used: number;
+  remaining: number;
+  conversion: { amount: number; converted_at: string | null } | null;
+};
+type LeaveCreditState = {
+  status: "loading" | "ready" | "none" | "error";
+  row: LeaveCreditRow | null;
 };
 
 const MONTHS = [
@@ -1091,6 +1110,7 @@ export default function FinalPayPage() {
   const router = useRouter();
   const requestIdRef = useRef(0);
   const tkRequested = useRef<Set<string>>(new Set());
+  const lcRequested = useRef<Set<string>>(new Set());
   const today = new Date();
 
   const [year, setYear] = useState(today.getFullYear());
@@ -1118,6 +1138,8 @@ export default function FinalPayPage() {
   const [touched, setTouched] = useState<Set<number>>(new Set());
   // Timekeeping of a month, loaded once per month ("2026-10").
   const [tk, setTk] = useState<Record<string, TkState>>({});
+  // Leave credits per employee and year ("2026-12").
+  const [lc, setLc] = useState<Record<string, LeaveCreditState>>({});
 
   const dirtyIds = new Set<number>([
     ...Array.from(touched),
@@ -1412,6 +1434,51 @@ export default function FinalPayPage() {
     })();
   }, [tkKey]);
 
+  // Load the leave credits of the selected employee (once per employee/year).
+  const lcKey = emp && calcPeriod ? `${calcPeriod.year}-${emp.id}` : "";
+  const lcInfo = lcKey ? lc[lcKey] : undefined;
+
+  useEffect(() => {
+    if (!lcKey || lcRequested.current.has(lcKey)) return;
+
+    lcRequested.current.add(lcKey);
+
+    const [y, id] = lcKey.split("-").map(Number);
+
+    setLc((prev) => ({ ...prev, [lcKey]: { status: "loading", row: null } }));
+
+    (async () => {
+      try {
+        const res = await apiFetch<{ data: LeaveCreditRow[] }>(
+          `${LEAVE_CREDITS_URL}?year=${y}&employee_id=${id}`,
+        );
+        const row = (res.data ?? []).find((x) => Number(x.id) === id) ?? null;
+
+        setLc((prev) => ({
+          ...prev,
+          [lcKey]: { status: row ? "ready" : "none", row },
+        }));
+      } catch {
+        lcRequested.current.delete(lcKey);
+        setLc((prev) => ({
+          ...prev,
+          [lcKey]: { status: "error", row: null },
+        }));
+      }
+    })();
+  }, [lcKey]);
+
+  // Unused days to pay: remaining credits, unless already converted or not
+  // yet eligible on the last working day.
+  const lcRow = lcInfo?.status === "ready" ? lcInfo.row : null;
+  const autoUnused =
+    lcRow &&
+    lcRow.eligible &&
+    !lcRow.conversion &&
+    dateOnly(lcRow.eligible_on) <= lastDayIso
+      ? Math.max(0, num(lcRow.remaining))
+      : 0;
+
   // Auto values from the timekeeping (cut at the last working day).
   const summary =
     emp && calcPeriod && tkInfo?.status === "ready" && !isFixed(emp)
@@ -1445,6 +1512,12 @@ export default function FinalPayPage() {
           ? String(autoLwop)
           : ""
         : typed.lwopDays,
+    unusedLeaveDays:
+      typed.unusedLeaveDays === ""
+        ? autoUnused > 0
+          ? String(autoUnused)
+          : ""
+        : typed.unusedLeaveDays,
   };
 
   const rec = emp ? saved[emp.id] : undefined;
@@ -1689,6 +1762,34 @@ export default function FinalPayPage() {
   };
 
   const yearOptions = [year - 2, year - 1, year, year + 1];
+
+  // Text under the earnings inputs (leave credits source).
+  const lcHint = (() => {
+    if (!emp || !calcPeriod) return "";
+    if (!lcInfo || lcInfo.status === "loading") {
+      return "Reading leave credits...";
+    }
+    if (lcInfo.status === "error") {
+      return "Leave credits are not available. Enter unused days by hand.";
+    }
+    if (!lcRow) {
+      return `No leave credits for ${calcPeriod.year} (not regular or no masterfile dates).`;
+    }
+    if (lcRow.conversion) {
+      return `Leave credits ${calcPeriod.year} already converted to cash (₱${money(
+        num(lcRow.conversion.amount),
+      )}). Not paid again here.`;
+    }
+    if (!lcRow.eligible || dateOnly(lcRow.eligible_on) > lastDayIso) {
+      return `Not yet eligible for leave credits (eligible on ${shortDate(
+        dateOnly(lcRow.eligible_on),
+      )}).`;
+    }
+
+    return `Leave credits ${calcPeriod.year}: ${num(lcRow.used)} of ${num(
+      lcRow.credits,
+    )} used, ${num(lcRow.remaining)} unused (from Leave Credits).`;
+  })();
 
   // Text under the auto-filled inputs.
   const tkHint = (() => {
@@ -2224,7 +2325,7 @@ export default function FinalPayPage() {
                                   <Field
                                     hint="(day/s)"
                                     label="Unused leave credits"
-                                    value={typed.unusedLeaveDays}
+                                    value={resolved.unusedLeaveDays}
                                     onChange={(v) =>
                                       setField(emp.id, "unusedLeaveDays", v)
                                     }
@@ -2242,6 +2343,11 @@ export default function FinalPayPage() {
                                 <p className="mt-1 text-[11px] text-slate-400">
                                   Leave 13th month blank to use the computed
                                   amount.
+                                </p>
+                                <p className="mt-1 flex items-start gap-1.5 text-[11px] text-slate-400">
+                                  <Clock className="mt-0.5 h-3 w-3 shrink-0" />
+                                  {lcHint} Clear the unused leave field to use
+                                  the automatic value.
                                 </p>
                               </section>
 
