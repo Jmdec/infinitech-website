@@ -305,7 +305,6 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             href: "/admin/final-pay",
             label: "Final Pay",
             icon: Wallet,
-            standby: true,
           },
         ],
       },

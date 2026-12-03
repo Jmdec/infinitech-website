@@ -236,6 +236,7 @@ const pageDirectories: Record<string, string> = {
   "my-company-items": "my_item_replacement",
   "employee-files": "employee_files",
   "13thmonth": "thirteenth_month_pay",
+  "final-pay": "final_pay",
   // NOTE: page uses "invoices" but the API map below uses "invoice".
   // Only one of these can exist in admin_directories. Make them match.
   invoice: "invoices",
@@ -272,6 +273,7 @@ const adminApiDirectories: Record<string, string> = {
   payroll: "payroll",
 
   "thirteenth-month": "thirteenth_month_pay",
+  "final-pay": "final_pay",
   "office-supplies": "office_supplies",
   "employee-files": "employee_files",
   invoices: "invoice",
@@ -574,7 +576,7 @@ function actionFor(method: string, path: string): string {
     return "export";
   if (
     method === "POST" &&
-    /(?:\/reply(?:\/|$)|\/send-(?:[^/]+-)?email(?:\/|$)|\/summary-send-email(?:\/|$)|\/applications\/[^/]+\/(?:job-offer(?:-sent)?|interview-invitation|reject)(?:\/|$)|\/office-supplies\/items\/[^/]+\/movements(?:\/|$)|\/dues-collections\/entries\/[^/]+\/settle(?:\/|$))/i.test(
+    /(?:\/reply(?:\/|$)|\/send-(?:[^/]+-)?email(?:\/|$)|\/summary-send-email(?:\/|$)|\/applications\/[^/]+\/(?:job-offer(?:-sent)?|interview-invitation|reject)(?:\/|$)|\/office-supplies\/items\/[^/]+\/movements(?:\/|$)|\/dues-collections\/entries\/[^/]+\/settle(?:\/|$)|\/final-pay\/[^/]+\/unlock(?:\/|$))/i.test(
       path,
     )
   ) {
