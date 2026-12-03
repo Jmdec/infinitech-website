@@ -81,7 +81,12 @@ export interface CoeFormData {
   signatory_title: string;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+// Today's date as YYYY-MM-DD in Philippine time.
+// NOT toISOString() — that returns the UTC date, which is still "yesterday"
+// in Manila from 12:00 AM to 7:59 AM. Pinned to Asia/Manila so the date is
+// correct regardless of the admin's browser/OS timezone.
+const today = () =>
+  new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
 
 // The signatory is effectively always the same person, so it's pre-typed by
 // default — still a plain editable Input in CoeForm, just not blank, so the
