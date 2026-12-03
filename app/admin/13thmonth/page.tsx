@@ -251,8 +251,14 @@ const statementDataUrl = (s: StatementInput): string => {
     ctx.fillStyle = color;
     ctx.fillRect(0, y, W, h);
   };
-  const line = (x1: number, y1: number, x2: number, y2: number) => {
-    ctx.strokeStyle = "#000000";
+  const line = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    color = "#000000",
+  ) => {
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
@@ -291,7 +297,7 @@ const statementDataUrl = (s: StatementInput): string => {
   text(s.name, COL + COL / 2, H_HEAD / 2, { bold: true, size: nameSize });
 
   // salary
-  text("SALARY + DM", COL / 2, H_HEAD + H_SAL / 2, { size: 9 });
+  text("SALARY", COL / 2, H_HEAD + H_SAL / 2, { size: 9 });
   text(money(s.salary), COL + COL / 2, H_HEAD + H_SAL / 2, { size: 10 });
 
   // months: label centered over its two rows, amount on each row
@@ -319,11 +325,20 @@ const statementDataUrl = (s: StatementInput): string => {
   });
 
   // lines
+
   line(0, H_HEAD, W, H_HEAD);
   line(0, yMonths, W, yMonths);
   line(0, yTotal, W, yTotal);
   line(0, yPro, W, yPro);
   line(COL, 0, COL, H);
+
+  // line per row: full line between months, light line between 1-15 and 16-end
+  for (let i = 1; i < 24; i++) {
+    const y = yMonths + i * H_ROW;
+
+    if (i % 2 === 0) line(0, y, W, y);
+    else line(COL, y, W, y, "#9ca3af");
+  }
 
   // thick outer border
   ctx.strokeStyle = "#000000";
@@ -670,7 +685,7 @@ export default function ThirteenthMonthPage() {
   }: (typeof computed)[number]): StatementInput => ({
     idNumber: String(employee.id_number ?? ""),
     name: getPayrollName(employee),
-    salary: num(employee.salary) + num(employee.de_minimis),
+    salary: num(employee.salary),
     months: MONTHS.map(
       (_, i) =>
         [
