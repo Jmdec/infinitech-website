@@ -60,7 +60,7 @@ import {
  *     Daily rate       = (monthly rate + de minimis) / working days of month
  *     Meal allowance   = (working days of the cut-off - LWOP days, whole days)
  *                        x meal rate
- *     Communication    = "load" allowance, 1st cut-off (1-15) only
+ *     Communication    = "load" allowance, 2nd cut-off (16-30) only
  *     Overtime         = hourly x 125% x hours
  *     Rest day         = same formula as Payroll
  *     Tardiness        = hourly x minutes / 60
@@ -143,6 +143,9 @@ type FinalInput = {
   pagibigLoan: string;
   liabilities: string;
   thirteenthOverride: string;
+  // Blank = automatic from the contribution tables.
+  sssAmount: string;
+  philhealthAmount: string;
   sssOff: boolean;
   philhealthOff: boolean;
   pagibigOff: boolean;
@@ -158,6 +161,8 @@ const emptyInput = (): FinalInput => ({
   pagibigLoan: "",
   liabilities: "",
   thirteenthOverride: "",
+  sssAmount: "",
+  philhealthAmount: "",
   sssOff: false,
   philhealthOff: false,
   pagibigOff: false,
@@ -213,6 +218,9 @@ const fromSaved = (s: SavedFinalPay): FinalInput => ({
   liabilities: blank(s.liabilities),
   thirteenthOverride:
     s.thirteenth_override === null ? "" : String(s.thirteenth_override),
+  // Keep the saved contribution (e.g. a typed 900) when the draft is reopened.
+  sssAmount: blank(s.sss),
+  philhealthAmount: blank(s.philhealth),
   sssOff: s.sss_off,
   philhealthOff: s.philhealth_off,
   pagibigOff: s.pagibig_off,
@@ -573,9 +581,9 @@ function computeFinal(
   const mealDays = Math.max(0, Math.floor(p.cutoffDays - lwopDays));
   const mealAllowance = round2(mealDays * mealRate);
 
-  // "Communication allowance" = load allowance, 1st cut-off only.
+  // Communication (load) allowance is given on the 2nd cut-off (16-30) only.
   const commAllowance =
-    p.cutoff === "1-15"
+    p.cutoff === "16-30"
       ? round2(
           findAllowance(employee, "load") ||
             findAllowance(employee, "communication"),
@@ -611,10 +619,19 @@ function computeFinal(
 
   // Contributions. SSS is always taken in the final pay (1-15: added,
   // 16-30: the normal one). PhilHealth + Pag-IBIG only if the last day is in 1-15.
-  const sss = input.sssOff ? 0 : sssEmployeeShare(sssBase);
+  // A typed amount (the employee's actual contribution) replaces the table.
+  const sssAuto = sssEmployeeShare(sssBase);
+  const philhealthAuto = philhealthEmployeeShare(sssBase);
+  const sss = input.sssOff
+    ? 0
+    : input.sssAmount.trim() !== ""
+      ? round2(num(input.sssAmount))
+      : sssAuto;
   const philhealth =
     p.cutoff === "1-15" && !input.philhealthOff
-      ? philhealthEmployeeShare(sssBase)
+      ? input.philhealthAmount.trim() !== ""
+        ? round2(num(input.philhealthAmount))
+        : philhealthAuto
       : 0;
   const pagibig =
     p.cutoff === "1-15" && !input.pagibigOff && monthlyRate > 0
@@ -673,6 +690,8 @@ function computeFinal(
     tardiness,
     lwopDays,
     lwop,
+    sssAuto,
+    philhealthAuto,
     sss,
     pagibig,
     philhealth,
@@ -2292,7 +2311,7 @@ export default function FinalPayPage() {
                                     label="Meal allowance / day"
                                     value={money(r?.mealRate ?? 0)}
                                   />
-                                  {calcPeriod.cutoff === "1-15" && (
+                                  {calcPeriod.cutoff === "16-30" && (
                                     <ReadOnly
                                       label="Communication allowance"
                                       value={money(r?.commAllowance ?? 0)}
@@ -2418,6 +2437,43 @@ export default function FinalPayPage() {
                                       }
                                     />
                                   </div>
+
+                                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                    {!typed.sssOff && (
+                                      <Field
+                                        hint="(contribution)"
+                                        label="SSS"
+                                        placeholder={money(r?.sssAuto ?? 0)}
+                                        value={typed.sssAmount}
+                                        onChange={(v) =>
+                                          setField(emp.id, "sssAmount", v)
+                                        }
+                                      />
+                                    )}
+                                    {calcPeriod.cutoff === "1-15" &&
+                                      !typed.philhealthOff && (
+                                        <Field
+                                          hint="(contribution)"
+                                          label="PhilHealth"
+                                          placeholder={money(
+                                            r?.philhealthAuto ?? 0,
+                                          )}
+                                          value={typed.philhealthAmount}
+                                          onChange={(v) =>
+                                            setField(
+                                              emp.id,
+                                              "philhealthAmount",
+                                              v,
+                                            )
+                                          }
+                                        />
+                                      )}
+                                  </div>
+                                  <p className="-mt-1 text-[11px] text-slate-400">
+                                    Leave SSS / PhilHealth blank to use the
+                                    contribution table. Type the employee&apos;s
+                                    actual contribution to replace it.
+                                  </p>
 
                                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                                     <Field
