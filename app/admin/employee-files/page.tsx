@@ -62,6 +62,19 @@ const fullName = (e: MasterEmployee) =>
     .filter(Boolean)
     .join(" ");
 
+const isActive = (e: MasterEmployee) =>
+  String(e.status ?? "")
+    .trim()
+    .toLowerCase() === "active";
+
+// Active employees first, then everyone else; alphabetical within each group.
+const sortEmployees = (list: MasterEmployee[]) =>
+  [...list].sort((a, b) => {
+    const diff = Number(isActive(b)) - Number(isActive(a));
+    if (diff !== 0) return diff;
+    return fullName(a).localeCompare(fullName(b));
+  });
+
 const fmtSize = (b: number) => {
   if (b < 1024) return `${b} B`;
   const u = ["KB", "MB", "GB", "TB"];
@@ -113,11 +126,7 @@ export default function EmployeeFilesPage() {
       ]);
       const emp = await empRes.json().catch(() => ({}));
       const fl = await fileRes.json().catch(() => ({}));
-      setEmployees(
-        ((emp?.data ?? []) as MasterEmployee[]).filter(
-          (e) => String(e.status).trim().toLowerCase() === "active",
-        ),
-      );
+      setEmployees(sortEmployees((emp?.data ?? []) as MasterEmployee[]));
       setFiles(fl?.data ?? []);
     } catch {
       toast.error("Failed to load data.");
@@ -136,14 +145,12 @@ export default function EmployeeFilesPage() {
 
   const matches = useMemo(() => {
     const q = empQuery.trim().toLowerCase();
-    return employees
-      .filter(
-        (e) =>
-          !q ||
-          fullName(e).toLowerCase().includes(q) ||
-          String(e.id_number).toLowerCase().includes(q),
-      )
-      .slice(0, 8);
+    return employees.filter(
+      (e) =>
+        !q ||
+        fullName(e).toLowerCase().includes(q) ||
+        String(e.id_number).toLowerCase().includes(q),
+    );
   }, [employees, empQuery]);
 
   // Employees that have at least one file, with counts (for the sidebar).
@@ -336,24 +343,40 @@ export default function EmployeeFilesPage() {
                       No employees found.
                     </li>
                   ) : (
-                    matches.map((e) => (
-                      <li
-                        key={e.id}
-                        className="cursor-pointer px-3 py-2 text-sm hover:bg-blue-50"
-                        onMouseDown={() => {
-                          setSelected(e);
-                          setEmpQuery("");
-                          setPickerOpen(false);
-                        }}
-                      >
-                        <span className="font-mono text-xs text-slate-500">
-                          {e.id_number}
-                        </span>{" "}
-                        <span className="font-medium text-slate-900">
-                          {fullName(e)}
-                        </span>
-                      </li>
-                    ))
+                    matches.map((e) => {
+                      const active = isActive(e);
+                      return (
+                        <li
+                          key={e.id}
+                          className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-blue-50"
+                          onMouseDown={() => {
+                            setSelected(e);
+                            setEmpQuery("");
+                            setPickerOpen(false);
+                          }}
+                        >
+                          <span className="truncate">
+                            <span className="font-mono text-xs text-slate-500">
+                              {e.id_number}
+                            </span>{" "}
+                            <span
+                              className={
+                                active
+                                  ? "font-medium text-slate-900"
+                                  : "text-slate-500"
+                              }
+                            >
+                              {fullName(e)}
+                            </span>
+                          </span>
+                          {!active && (
+                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium capitalize text-slate-500">
+                              {String(e.status || "inactive").toLowerCase()}
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })
                   )}
                 </ul>
               )}
