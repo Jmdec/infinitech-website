@@ -17,12 +17,13 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Banknote,
+  BookOpen,
   CalendarDays,
-  CalendarRange,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   ExternalLink,
   List,
   Loader2,
@@ -89,6 +90,19 @@ type ConfirmState = {
 
 type CheckState = "all" | "some" | "none";
 type StatusFilter = "all" | "open" | "settled";
+type ViewKey = "calendar" | "list" | "pending" | "ledger";
+type PendingSection = "dues" | "collections" | "all";
+
+type LedgerLine = {
+  key: string;
+  kind: "charge" | "payment" | "due";
+  date: string;
+  text: string;
+  deposit: number;
+  withdrawal: number;
+  balance: number;
+  entryId: number;
+};
 
 const EMPTY_FORM: EntryForm = {
   label_id: "",
@@ -187,6 +201,10 @@ const TAB_STYLE: React.CSSProperties = {
   whiteSpace: "nowrap",
 };
 
+// Spreadsheet-style cell borders (Pending + Ledger views).
+const CELL = "border border-slate-400 px-2 py-1";
+const SHEET_BORDER = "1px solid #94a3b8";
+
 // ── helpers ──
 const pesoFull = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -201,6 +219,25 @@ const pesoShort = new Intl.NumberFormat("en-PH", {
 const money = (n: number) => pesoFull.format(Number(n) || 0);
 const moneyShort = (n: number) => pesoShort.format(Number(n) || 0);
 
+// Sheet-style numbers: 18,000.00  |  (5,500.00) for negatives  |  - for zero
+const plain = (n: number) =>
+  Number(n).toLocaleString("en-PH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+const sheetNum = (n: number) => {
+  if (Math.abs(n) < 0.005) return "-";
+
+  return n < 0 ? `(${plain(Math.abs(n))})` : plain(n);
+};
+
+function ordinal(n: number) {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
 function dateValue(date: Date) {
   return format(date, "yyyy-MM-dd");
 }
@@ -211,6 +248,10 @@ function parseDay(value: string) {
 
 function formatDay(value: string) {
   return format(parseDay(value), "MMM d, yyyy");
+}
+
+function longDay(value: string) {
+  return format(parseDay(value), "MMMM d, yyyy");
 }
 
 const IMAGE_RE = /\.(png|jpe?g|webp)$/i;
@@ -272,6 +313,61 @@ function TriCheck({
   );
 }
 
+// Ledger: type the amount received on a "Due" row. Full amount -> marks it paid.
+function DepositInput({
+  amount,
+  disabled,
+  onPay,
+}: {
+  amount: number;
+  disabled: boolean;
+  onPay: () => void;
+}) {
+  const [value, setValue] = useState("");
+
+  const commit = () => {
+    if (!value.trim()) return;
+
+    const n = Number(value);
+
+    if (!Number.isFinite(n) || n <= 0) {
+      toast.error("Enter a valid amount.");
+      setValue("");
+
+      return;
+    }
+    if (n + 0.005 < amount) {
+      toast.error(
+        `Partial payments aren't supported yet. Enter ${plain(amount)} to mark this as paid.`,
+      );
+
+      return;
+    }
+    setValue("");
+    onPay();
+  };
+
+  return (
+    <input
+      aria-label="Amount received"
+      className="w-full rounded border border-dashed border-slate-300 bg-transparent px-1 py-0.5 text-right text-sm tabular-nums outline-none placeholder:text-slate-300 focus-visible:border-cyan-600 focus-visible:bg-white focus-visible:ring-1 focus-visible:ring-cyan-600"
+      disabled={disabled}
+      inputMode="decimal"
+      placeholder={plain(amount)}
+      type="number"
+      value={value}
+      onBlur={commit}
+      onChange={(event) => setValue(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        }
+      }}
+    />
+  );
+}
+
 function EntryRow({
   dotClass,
   title,
@@ -321,7 +417,7 @@ export default function DuesCollectionsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [view, setView] = useState<"calendar" | "week" | "list">("calendar");
+  const [view, setView] = useState<ViewKey>("calendar");
   const [month, setMonth] = useState(startOfMonth(new Date()));
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [panelOpen, setPanelOpen] = useState(true);
@@ -333,6 +429,16 @@ export default function DuesCollectionsPage() {
   const [toFilter, setToFilter] = useState("");
   const [page, setPage] = useState(1);
   const [sortAscending, setSortAscending] = useState(true);
+
+  // Pending view
+  const [showCleared, setShowCleared] = useState(false);
+  const [pendingSection, setPendingSection] = useState<PendingSection>("dues");
+  const [pendingRange, setPendingRange] = useState<"due" | "30d" | "all">(
+    "30d",
+  );
+
+  // Ledger view
+  const [ledgerLabelId, setLedgerLabelId] = useState<number | "">("");
 
   // Unchecked labels (hidden from the calendar). New labels start checked.
   const [hiddenIds, setHiddenIds] = useState<Set<number>>(new Set());
@@ -513,6 +619,42 @@ export default function DuesCollectionsPage() {
     [labelById],
   );
 
+  // The "sheet" group of a label: the level right under Dues / Collections
+  // (e.g. "Electric Bill", "Avida West T2 9A"), even if the entry sits deeper.
+  const groupLabelOf = useCallback(
+    (labelId: number) => {
+      let cur = labelById.get(labelId);
+      let guard = 0;
+
+      while (cur && cur.parent_id != null && guard++ < 10) {
+        const parent = labelById.get(cur.parent_id);
+
+        if (!parent || parent.parent_id == null) break;
+        cur = parent;
+      }
+
+      return cur;
+    },
+    [labelById],
+  );
+
+  // Who/what an entry belongs to inside its group (e.g. "Justin" under "Avida 9A").
+  const subPath = useCallback(
+    (labelId: number, groupId: number) => {
+      const parts: string[] = [];
+      let cur = labelById.get(labelId);
+      let guard = 0;
+
+      while (cur && cur.id !== groupId && guard++ < 10) {
+        parts.unshift(cur.name);
+        cur = cur.parent_id != null ? labelById.get(cur.parent_id) : undefined;
+      }
+
+      return parts.length > 0 ? parts.join(" › ") : "—";
+    },
+    [labelById],
+  );
+
   const optionText = (depth: number, name: string) =>
     `${"\u00A0".repeat(depth * 3)}${depth > 0 ? "↳ " : ""}${name}`;
 
@@ -577,7 +719,7 @@ export default function DuesCollectionsPage() {
   const openCountOf = (ids: number[]) =>
     ids.reduce((sum, id) => sum + (openByLabel.get(id) ?? 0), 0);
 
-  // ── filtering (calendar / list) ──
+  // ── filtering (calendar / list / pending) ──
   const filteredEntries = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -659,6 +801,186 @@ export default function DuesCollectionsPage() {
     [entries, todayValue],
   );
 
+  // ── PENDING view data (image 1): one table per group, TOTAL per group ──
+  const pendingGroups = useMemo(() => {
+    const map = new Map<
+      number,
+      { label: DcLabel; rows: DcEntry[]; total: number }
+    >();
+    const sectionOk = (s: DcSection) =>
+      pendingSection === "all" || s === pendingSection;
+
+    // Seed every group so empty ones (e.g. Water Bill) still show with 0.00.
+    for (const l of labels) {
+      const parent =
+        l.parent_id != null ? labelById.get(l.parent_id) : undefined;
+
+      if (!parent || parent.parent_id != null) continue;
+      if (!sectionOk(l.section)) continue;
+      if (descendantIds(l.id).every((id) => hiddenIds.has(id))) continue;
+      map.set(l.id, { label: l, rows: [], total: 0 });
+    }
+
+    const cutoff =
+      pendingRange === "all"
+        ? ""
+        : pendingRange === "due"
+          ? todayValue
+          : dateValue(addDays(parseDay(todayValue), 30));
+
+    for (const e of filteredEntries) {
+      if (!showCleared && e.is_settled) continue; // cleared once paid
+      if (cutoff && e.due_date > cutoff) continue; // not due yet
+
+      const g = groupLabelOf(e.label_id);
+
+      if (!g || !sectionOk(g.section)) continue;
+
+      const item = map.get(g.id) ?? { label: g, rows: [], total: 0 };
+
+      item.rows.push(e); // filteredEntries is already sorted by due date
+      if (!e.is_settled) item.total += Number(e.amount) || 0;
+      map.set(g.id, item);
+    }
+
+    return [...map.values()].sort((a, b) =>
+      a.label.name.localeCompare(b.label.name, undefined, { numeric: true }),
+    );
+  }, [
+    labels,
+    labelById,
+    filteredEntries,
+    showCleared,
+    pendingSection,
+    pendingRange,
+    todayValue,
+    hiddenIds,
+    groupLabelOf,
+    descendantIds,
+  ]);
+
+  const pendingGrandTotal = pendingGroups.reduce((s, g) => s + g.total, 0);
+  const pendingTitle =
+    pendingSection === "collections"
+      ? "Pending Collection"
+      : pendingSection === "all"
+        ? "Pending"
+        : "Pending Payment";
+
+  // ── LEDGER view data (image 2): charge / payment / running balance ──
+  const ledgerId = useMemo(() => {
+    if (ledgerLabelId !== "" && labelById.has(ledgerLabelId)) {
+      return ledgerLabelId;
+    }
+
+    // Default: first non-root label that has entries.
+    for (const { label } of treeOrder) {
+      if (label.parent_id == null) continue;
+      if (entries.some((e) => descendantIds(label.id).includes(e.label_id))) {
+        return label.id;
+      }
+    }
+
+    return null;
+  }, [ledgerLabelId, labelById, treeOrder, entries, descendantIds]);
+
+  const ledger = useMemo(() => {
+    if (ledgerId == null) return null;
+
+    const label = labelById.get(ledgerId);
+
+    if (!label) return null;
+
+    const ids = new Set(descendantIds(ledgerId));
+    const rows = entries
+      .filter((e) => ids.has(e.label_id))
+      .sort(
+        (a, b) =>
+          a.due_date.localeCompare(b.due_date) ||
+          a.particulars.localeCompare(b.particulars),
+      );
+
+    let balance = 0;
+    let deposits = 0;
+    let withdrawals = 0;
+    const lines: LedgerLine[] = [];
+
+    for (const e of rows) {
+      const amt = Number(e.amount) || 0;
+
+      // Charge (withdrawal): what is owed on the due date.
+      balance -= amt;
+      withdrawals += amt;
+      lines.push({
+        key: `c${e.id}`,
+        kind: "charge",
+        date: "",
+        text: e.particulars,
+        deposit: 0,
+        withdrawal: amt,
+        balance,
+        entryId: e.id,
+      });
+
+      if (e.is_settled) {
+        // Payment (deposit): cleared once paid.
+        balance += amt;
+        deposits += amt;
+        lines.push({
+          key: `p${e.id}`,
+          kind: "payment",
+          date: e.settled_at
+            ? format(new Date(e.settled_at), "MMMM d, yyyy")
+            : longDay(e.due_date),
+          text: e.particulars,
+          deposit: amt,
+          withdrawal: 0,
+          balance,
+          entryId: e.id,
+        });
+      } else {
+        lines.push({
+          key: `d${e.id}`,
+          kind: "due",
+          date: "",
+          text: `Due: ${format(parseDay(e.due_date), "MMM d")}`,
+          deposit: 0,
+          withdrawal: 0,
+          balance,
+          entryId: e.id,
+        });
+      }
+    }
+
+    const first = rows[0];
+    const repeating = rows.find((r) => r.repeat && r.repeat !== "none");
+    let repeatText = "ONE-TIME";
+
+    if (repeating) {
+      const d = parseDay(repeating.due_date);
+
+      if (repeating.repeat === "monthly") {
+        repeatText = `EVERY ${ordinal(d.getDate()).toUpperCase()} OF THE MONTH`;
+      } else if (repeating.repeat === "weekly") {
+        repeatText = `EVERY ${format(d, "EEEE").toUpperCase()}`;
+      } else if (repeating.repeat === "yearly") {
+        repeatText = `EVERY YEAR ON ${format(d, "MMMM d").toUpperCase()}`;
+      }
+    }
+
+    return {
+      label,
+      lines,
+      deposits,
+      withdrawals,
+      balance,
+      firstDue: first?.due_date ?? null,
+      baseAmount: (repeating ?? first)?.amount ?? 0,
+      repeatText,
+      empty: rows.length === 0,
+    };
+  }, [ledgerId, labelById, descendantIds, entries]);
+
   // ── totals (always from ALL open entries, even ones hidden on the calendar) ──
   const scopeInfo = useMemo(() => {
     if (totalsScope === "all") {
@@ -732,12 +1054,6 @@ export default function DuesCollectionsPage() {
     return rows;
   }, [month]);
 
-  const weekDays = useMemo(() => {
-    const start = startOfWeek(selectedDate, { weekStartsOn: 0 });
-
-    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  }, [selectedDate]);
-
   const selectedDayValue = dateValue(selectedDate);
   const selectedDayEntries = entriesByDate.get(selectedDayValue) ?? [];
 
@@ -750,22 +1066,8 @@ export default function DuesCollectionsPage() {
     setMonth(startOfMonth(today));
     setSelectedDate(today);
   };
-  const goPrev = () => {
-    if (view === "week") {
-      const d = addDays(selectedDate, -7);
-
-      setSelectedDate(d);
-      setMonth(startOfMonth(d));
-    } else setMonth((v) => subMonths(v, 1));
-  };
-  const goNext = () => {
-    if (view === "week") {
-      const d = addDays(selectedDate, 7);
-
-      setSelectedDate(d);
-      setMonth(startOfMonth(d));
-    } else setMonth((v) => addMonths(v, 1));
-  };
+  const goPrev = () => setMonth((v) => subMonths(v, 1));
+  const goNext = () => setMonth((v) => addMonths(v, 1));
 
   // ── labels: create / rename / delete ──
   // No parentId -> a new top-level group beside Dues and Collections.
@@ -1294,7 +1596,7 @@ export default function DuesCollectionsPage() {
     const dayEntries = entriesByDate.get(value) ?? [];
     const isToday = isSameDay(day, today);
     const isSelected = isSameDay(day, selectedDate);
-    const inMonth = view === "week" ? true : isSameMonth(day, month);
+    const inMonth = isSameMonth(day, month);
 
     return (
       <div
@@ -1460,13 +1762,14 @@ export default function DuesCollectionsPage() {
               aria-label="Calendar view"
               className="inline-flex shrink-0 self-start rounded-lg bg-slate-50 p-1"
               role="tablist"
-              style={{ display: "inline-flex", gap: 4 }}
+              style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}
             >
               {(
                 [
                   ["calendar", "Month", CalendarDays],
-                  ["week", "Week", CalendarRange],
                   ["list", "List", List],
+                  ["pending", "Pending", ClipboardList],
+                  ["ledger", "Ledger", BookOpen],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
@@ -1475,6 +1778,7 @@ export default function DuesCollectionsPage() {
                   className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${view === key ? "bg-white text-cyan-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
                   role="tab"
                   style={TAB_STYLE}
+                  type="button"
                   onClick={() => setView(key)}
                 >
                   <Icon className="h-4 w-4" /> {label}
@@ -1560,61 +1864,382 @@ export default function DuesCollectionsPage() {
         <div
           className={`grid items-start gap-6 ${panelOpen ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""}`}
         >
-          {view === "week" ? (
-            /* ───────── WEEK PANEL ───────── */
-            <div className="min-w-0 self-stretch overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {format(weekDays[0], "MMM d")} –{" "}
-                  {format(weekDays[6], "MMM d, yyyy")}
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  <Button size="sm" variant="outline" onClick={goToday}>
-                    Today
-                  </Button>
-                  <Button
-                    aria-label="Previous week"
-                    size="icon"
-                    variant="outline"
-                    onClick={goPrev}
-                  >
-                    <ChevronLeft />
-                  </Button>
-                  <Button
-                    aria-label="Next week"
-                    size="icon"
-                    variant="outline"
-                    onClick={goNext}
-                  >
-                    <ChevronRight />
-                  </Button>
-                </div>
+          {view === "pending" ? (
+            /* ───────── PENDING PANEL (spreadsheet look, image 1) ───────── */
+            <div className="min-w-0 space-y-6 overflow-x-auto p-4">
+              <div
+                className="flex flex-wrap items-center gap-3 bg-slate-200 px-3 py-2"
+                style={{ border: SHEET_BORDER, minWidth: 560 }}
+              >
+                <span className="min-w-0 flex-1 text-center text-lg font-bold uppercase">
+                  {pendingTitle}
+                </span>
+                <select
+                  aria-label="Show"
+                  className="h-8 rounded-md border border-input bg-white px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                  value={pendingSection}
+                  onChange={(event) =>
+                    setPendingSection(event.target.value as PendingSection)
+                  }
+                >
+                  <option value="dues">Dues</option>
+                  <option value="collections">Collections</option>
+                  <option value="all">Both</option>
+                </select>
+                <select
+                  aria-label="Due range"
+                  className="h-8 rounded-md border border-input bg-white px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                  value={pendingRange}
+                  onChange={(event) =>
+                    setPendingRange(event.target.value as "due" | "30d" | "all")
+                  }
+                >
+                  <option value="due">Due &amp; overdue</option>
+                  <option value="30d">Next 30 days</option>
+                  <option value="all">All upcoming</option>
+                </select>
+                <label className="flex items-center gap-2 text-xs text-slate-600">
+                  <input
+                    checked={showCleared}
+                    className="h-4 w-4 accent-cyan-700"
+                    type="checkbox"
+                    onChange={(event) => setShowCleared(event.target.checked)}
+                  />
+                  Show cleared
+                </label>
+                <span className="text-sm font-bold tabular-nums">
+                  {plain(pendingGrandTotal)}
+                </span>
               </div>
-              <div style={{ overflowX: "auto" }}>
-                <div style={{ minWidth: 640 }}>
-                  <div
-                    className="border-b border-slate-200 bg-slate-50/70"
-                    style={GRID_7}
-                  >
-                    {WEEKDAYS.map((day) => (
-                      <div
-                        key={day}
-                        className="py-2 text-center text-xs font-medium text-slate-500"
-                      >
-                        {day}
-                      </div>
-                    ))}
-                  </div>
-                  <div style={GRID_7}>
-                    {weekDays.map((day) => dayCell(day, 320, Infinity))}
-                  </div>
-                </div>
-              </div>
-              {loading && (
-                <div className="flex items-center justify-center gap-2 border-t border-slate-100 p-6 text-sm text-slate-500">
+
+              {loading ? (
+                <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading entries
                 </div>
+              ) : pendingGroups.length === 0 ? (
+                <p className="p-10 text-center text-sm text-slate-500">
+                  No groups to show. Add a label under Dues or Collections
+                  first.
+                </p>
+              ) : (
+                pendingGroups.map(({ label, rows, total }) => {
+                  const blanks = Math.max(0, 2 - rows.length); // blank rows like the sheet
+                  const doneWord =
+                    SECTION_META[label.section].doneLabel.toLowerCase();
+
+                  return (
+                    <table
+                      key={label.id}
+                      className="w-full border-collapse text-sm"
+                      style={{ tableLayout: "fixed", minWidth: 560 }}
+                    >
+                      <colgroup>
+                        <col style={{ width: 120 }} />
+                        <col style={{ width: "18%" }} />
+                        <col style={{ width: "22%" }} />
+                        <col />
+                        <col style={{ width: "15%" }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th />
+                          <th
+                            className={`${CELL} bg-slate-100 text-center font-bold uppercase`}
+                            colSpan={4}
+                          >
+                            {label.name}
+                          </th>
+                        </tr>
+                        <tr className="bg-slate-200">
+                          <th />
+                          <th className={`${CELL} text-center`}>DATE</th>
+                          <th className={`${CELL} text-center`}>NAME</th>
+                          <th className={`${CELL} text-center`}>PARTICULARS</th>
+                          <th className={`${CELL} text-center`}>AMOUNT</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((e) => (
+                          <tr
+                            key={e.id}
+                            className={
+                              e.is_settled ? "text-slate-400 line-through" : ""
+                            }
+                            style={{ height: 29 }}
+                          >
+                            {/* outside the table: tick when paid -> it clears */}
+                            <td className="pr-2 text-right align-middle">
+                              <label className="inline-flex items-center gap-1.5 text-xs italic text-slate-500 no-underline">
+                                <input
+                                  checked={e.is_settled}
+                                  className="h-4 w-4 accent-cyan-700"
+                                  disabled={busy}
+                                  type="checkbox"
+                                  onChange={() => void toggleSettled(e)}
+                                />
+                                <span style={{ textDecoration: "none" }}>
+                                  {e.is_settled
+                                    ? `${doneWord}`
+                                    : `${doneWord}?`}
+                                </span>
+                              </label>
+                            </td>
+                            <td
+                              className={`${CELL} ${isOverdue(e) ? "font-medium text-rose-600" : ""}`}
+                            >
+                              {longDay(e.due_date)}
+                            </td>
+                            <td
+                              className={`${CELL} truncate font-semibold`}
+                              title={pathText(e.label_id)}
+                            >
+                              {subPath(e.label_id, label.id)}
+                            </td>
+                            <td className={`${CELL} truncate`}>
+                              <button
+                                className="w-full truncate text-left hover:underline"
+                                title={pathText(e.label_id)}
+                                type="button"
+                                onClick={() => setSelectedId(e.id)}
+                              >
+                                {e.particulars}
+                              </button>
+                            </td>
+                            <td className={`${CELL} text-right tabular-nums`}>
+                              {plain(e.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                        {Array.from({ length: blanks }).map((_, i) => (
+                          <tr key={`blank-${i}`} style={{ height: 29 }}>
+                            <td />
+                            <td className={CELL} />
+                            <td className={CELL} />
+                            <td className={CELL} />
+                            <td className={CELL} />
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-slate-200 font-bold">
+                          <td />
+                          <td className={`${CELL} text-right`} colSpan={3}>
+                            TOTAL
+                          </td>
+                          <td className={`${CELL} text-right tabular-nums`}>
+                            {plain(total)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  );
+                })
               )}
+            </div>
+          ) : view === "ledger" ? (
+            /* ───────── LEDGER PANEL (spreadsheet look, image 2) ───────── */
+            <div className="min-w-0 space-y-4 overflow-x-auto p-4">
+              <div className="max-w-md" style={{ minWidth: 260 }}>
+                <Field label="Ledger for">
+                  <select
+                    className={selectClass}
+                    value={ledgerId != null ? String(ledgerId) : ""}
+                    onChange={(event) =>
+                      setLedgerLabelId(
+                        event.target.value ? Number(event.target.value) : "",
+                      )
+                    }
+                  >
+                    {ledgerId == null && (
+                      <option value="">Select a label</option>
+                    )}
+                    {renderLabelOptions()}
+                  </select>
+                </Field>
+              </div>
+
+              {loading ? (
+                <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading entries
+                </div>
+              ) : !ledger ? (
+                <p className="p-10 text-center text-sm text-slate-500">
+                  Pick a label to see its ledger.
+                </p>
+              ) : (
+                <table
+                  className="w-full border-collapse text-sm"
+                  style={{ tableLayout: "fixed", minWidth: 700 }}
+                >
+                  <colgroup>
+                    <col style={{ width: "17%" }} />
+                    <col />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "15%" }} />
+                    <col style={{ width: "17%" }} />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th
+                        className={`${CELL} bg-slate-200 text-center font-bold`}
+                        colSpan={5}
+                      >
+                        {ledger.label.name}
+                      </th>
+                    </tr>
+                    <tr>
+                      <th
+                        className={`${CELL} bg-slate-400 text-center font-bold uppercase text-slate-900`}
+                        colSpan={5}
+                      >
+                        {pathText(ledger.label.id)}
+                      </th>
+                    </tr>
+                    <tr className="bg-white">
+                      <td className={`${CELL} text-right tabular-nums`}>
+                        ₱{plain(ledger.baseAmount)}
+                      </td>
+                      <td className={`${CELL} italic`}>{ledger.repeatText}</td>
+                      <td
+                        className={`${CELL} text-center font-bold`}
+                        colSpan={2}
+                      >
+                        RUNNING BALANCE
+                      </td>
+                      <td
+                        className={`${CELL} text-right font-bold tabular-nums ${ledger.balance < 0 ? "text-rose-700" : ""}`}
+                      >
+                        {sheetNum(ledger.balance)}
+                      </td>
+                    </tr>
+                    <tr className="bg-white font-bold">
+                      <th className={`${CELL} text-center`}>DATE</th>
+                      <th className={`${CELL} text-center`}>PARTICULARS</th>
+                      <th
+                        className={`${CELL} text-center`}
+                        style={{ backgroundColor: "#fde047" }}
+                      >
+                        DEPOSIT
+                      </th>
+                      <th
+                        className={`${CELL} text-center`}
+                        style={{ backgroundColor: "#ef4444", color: "#fff" }}
+                      >
+                        WITHDRAWAL
+                      </th>
+                      <th
+                        className={`${CELL} text-center`}
+                        style={{ backgroundColor: "#22c55e", color: "#fff" }}
+                      >
+                        OUTS. BALANCE
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ledger.firstDue && (
+                      <tr className="bg-slate-300 font-bold">
+                        <td className={CELL} />
+                        <td className={CELL}>
+                          Start date: {longDay(ledger.firstDue)}
+                        </td>
+                        <td className={`${CELL} text-center`} colSpan={3}>
+                          STARTING FUND
+                        </td>
+                      </tr>
+                    )}
+                    {ledger.empty && (
+                      <tr>
+                        <td
+                          className={`${CELL} py-6 text-center text-slate-500`}
+                          colSpan={5}
+                        >
+                          No entries for this label yet.
+                        </td>
+                      </tr>
+                    )}
+                    {ledger.lines.map((line) => {
+                      const isCharge = line.kind === "charge";
+                      const lineEntry = entries.find(
+                        (e) => e.id === line.entryId,
+                      );
+
+                      return (
+                        <tr
+                          key={line.key}
+                          className={
+                            isCharge ? "bg-slate-200 font-bold" : "bg-white"
+                          }
+                          style={{ height: 29 }}
+                        >
+                          <td className={CELL}>{line.date}</td>
+                          <td className={`${CELL} truncate`}>
+                            <button
+                              className={`w-full truncate text-left hover:underline ${line.kind === "due" ? "italic" : ""}`}
+                              type="button"
+                              onClick={() => setSelectedId(line.entryId)}
+                            >
+                              {line.text}
+                            </button>
+                          </td>
+                          <td className={`${CELL} text-right tabular-nums`}>
+                            {line.kind === "due" && lineEntry ? (
+                              <DepositInput
+                                amount={Number(lineEntry.amount) || 0}
+                                disabled={busy}
+                                onPay={() => void toggleSettled(lineEntry)}
+                              />
+                            ) : line.kind === "payment" && lineEntry ? (
+                              <span className="inline-flex items-center justify-end gap-2">
+                                <button
+                                  className="text-xs font-normal text-slate-400 hover:text-rose-600 hover:underline"
+                                  disabled={busy}
+                                  title="Undo this payment"
+                                  type="button"
+                                  onClick={() => void toggleSettled(lineEntry)}
+                                >
+                                  undo
+                                </button>
+                                {plain(line.deposit)}
+                              </span>
+                            ) : (
+                              ""
+                            )}
+                          </td>
+                          <td className={`${CELL} text-right tabular-nums`}>
+                            {line.withdrawal ? plain(line.withdrawal) : ""}
+                          </td>
+                          <td
+                            className={`${CELL} text-right tabular-nums ${line.balance < 0 ? "text-rose-700" : ""}`}
+                          >
+                            {sheetNum(line.balance)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="font-bold">
+                      <td colSpan={2} />
+                      <td className={`${CELL} text-right tabular-nums`}>
+                        {plain(ledger.deposits)}
+                      </td>
+                      <td className={`${CELL} text-right tabular-nums`}>
+                        {plain(ledger.withdrawals)}
+                      </td>
+                      <td
+                        className={`${CELL} text-right tabular-nums ${ledger.balance < 0 ? "text-rose-700" : ""}`}
+                      >
+                        {sheetNum(ledger.balance)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              )}
+              <p className="text-xs text-slate-500">
+                Withdrawal = what is due. Deposit = what was paid (recorded when
+                you tick the entry as paid). Outstanding balance in parentheses
+                means still owed.
+              </p>
             </div>
           ) : view === "calendar" ? (
             /* ───────── MONTH PANEL ───────── */
@@ -1884,14 +2509,15 @@ export default function DuesCollectionsPage() {
                   </div>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
-                  Check a label to show its entries on the calendar.
+                  Check a label to show its entries on the calendar and in the
+                  Pending view.
                 </p>
                 <div className="mt-3 space-y-3">
                   {rootLabels.map((root) => renderNode(root, 0))}
                 </div>
               </div>
 
-              {view !== "list" && (
+              {view === "calendar" && (
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
