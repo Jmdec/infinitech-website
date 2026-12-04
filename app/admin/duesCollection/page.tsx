@@ -2235,11 +2235,11 @@ export default function DuesCollectionsPage() {
                   </tfoot>
                 </table>
               )}
-              <p className="text-xs text-slate-500">
+              {/* <p className="text-xs text-slate-500">
                 Withdrawal = what is due. Deposit = what was paid (recorded when
                 you tick the entry as paid). Outstanding balance in parentheses
                 means still owed.
-              </p>
+              </p> */}
             </div>
           ) : view === "calendar" ? (
             /* ───────── MONTH PANEL ───────── */
