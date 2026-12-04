@@ -638,23 +638,6 @@ export default function DuesCollectionsPage() {
     [labelById],
   );
 
-  // Who/what an entry belongs to inside its group (e.g. "Justin" under "Avida 9A").
-  const subPath = useCallback(
-    (labelId: number, groupId: number) => {
-      const parts: string[] = [];
-      let cur = labelById.get(labelId);
-      let guard = 0;
-
-      while (cur && cur.id !== groupId && guard++ < 10) {
-        parts.unshift(cur.name);
-        cur = cur.parent_id != null ? labelById.get(cur.parent_id) : undefined;
-      }
-
-      return parts.length > 0 ? parts.join(" › ") : "—";
-    },
-    [labelById],
-  );
-
   const optionText = (depth: number, name: string) =>
     `${"\u00A0".repeat(depth * 3)}${depth > 0 ? "↳ " : ""}${name}`;
 
@@ -1935,17 +1918,16 @@ export default function DuesCollectionsPage() {
                     >
                       <colgroup>
                         <col style={{ width: 120 }} />
-                        <col style={{ width: "18%" }} />
-                        <col style={{ width: "22%" }} />
+                        <col style={{ width: "26%" }} />
                         <col />
-                        <col style={{ width: "15%" }} />
+                        <col style={{ width: "20%" }} />
                       </colgroup>
                       <thead>
                         <tr>
                           <th />
                           <th
                             className={`${CELL} bg-slate-100 text-center font-bold uppercase`}
-                            colSpan={4}
+                            colSpan={3}
                           >
                             {label.name}
                           </th>
@@ -1953,7 +1935,6 @@ export default function DuesCollectionsPage() {
                         <tr className="bg-slate-200">
                           <th />
                           <th className={`${CELL} text-center`}>DATE</th>
-                          <th className={`${CELL} text-center`}>NAME</th>
                           <th className={`${CELL} text-center`}>PARTICULARS</th>
                           <th className={`${CELL} text-center`}>AMOUNT</th>
                         </tr>
@@ -1989,12 +1970,6 @@ export default function DuesCollectionsPage() {
                             >
                               {longDay(e.due_date)}
                             </td>
-                            <td
-                              className={`${CELL} truncate font-semibold`}
-                              title={pathText(e.label_id)}
-                            >
-                              {subPath(e.label_id, label.id)}
-                            </td>
                             <td className={`${CELL} truncate`}>
                               <button
                                 className="w-full truncate text-left hover:underline"
@@ -2016,14 +1991,13 @@ export default function DuesCollectionsPage() {
                             <td className={CELL} />
                             <td className={CELL} />
                             <td className={CELL} />
-                            <td className={CELL} />
                           </tr>
                         ))}
                       </tbody>
                       <tfoot>
                         <tr className="bg-slate-200 font-bold">
                           <td />
-                          <td className={`${CELL} text-right`} colSpan={3}>
+                          <td className={`${CELL} text-right`} colSpan={2}>
                             TOTAL
                           </td>
                           <td className={`${CELL} text-right tabular-nums`}>
@@ -2235,11 +2209,11 @@ export default function DuesCollectionsPage() {
                   </tfoot>
                 </table>
               )}
-              {/* <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500">
                 Withdrawal = what is due. Deposit = what was paid (recorded when
                 you tick the entry as paid). Outstanding balance in parentheses
                 means still owed.
-              </p> */}
+              </p>
             </div>
           ) : view === "calendar" ? (
             /* ───────── MONTH PANEL ───────── */
