@@ -1775,11 +1775,6 @@ export default function DuesCollectionsPage() {
             </div>
           </div>
         </div>
-        <p className="mt-3 text-xs text-slate-500">
-          A label includes its sub-labels. Totals count open entries due in the
-          chosen period (plus anything overdue), even ones hidden from the
-          calendar.
-        </p>
       </Card>
 
       {/* Toolbar */}
