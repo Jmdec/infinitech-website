@@ -447,6 +447,10 @@ export default function DuesCollectionsPage() {
 
   // Totals scope: "all" | "section:<section>" | "label:<id>"
   const [totalsScope, setTotalsScope] = useState("all");
+  // Which due dates the two total cards count.
+  const [totalsPeriod, setTotalsPeriod] = useState<"month" | "30d" | "all">(
+    "month",
+  );
 
   // Label dialog
   const [labelDialog, setLabelDialog] = useState<{
@@ -992,11 +996,21 @@ export default function DuesCollectionsPage() {
   }, [totalsScope, labels, labelById, descendantIds]);
 
   const totals = useMemo(() => {
-    const result: Record<DcSection, { amount: number; count: number }> = {
-      dues: { amount: 0, count: 0 },
-      collections: { amount: 0, count: 0 },
-      custom: { amount: 0, count: 0 },
+    const result: Record<
+      DcSection,
+      { amount: number; count: number; overdue: number }
+    > = {
+      dues: { amount: 0, count: 0, overdue: 0 },
+      collections: { amount: 0, count: 0, overdue: 0 },
+      custom: { amount: 0, count: 0, overdue: 0 },
     };
+    // "This month" includes anything overdue from earlier months.
+    const cutoff =
+      totalsPeriod === "all"
+        ? ""
+        : totalsPeriod === "month"
+          ? dateValue(endOfMonth(parseDay(todayValue)))
+          : dateValue(addDays(parseDay(todayValue), 30));
 
     for (const e of entries) {
       if (e.is_settled) continue;
@@ -1005,13 +1019,24 @@ export default function DuesCollectionsPage() {
 
       if (!label) continue;
       if (scopeInfo.ids && !scopeInfo.ids.has(e.label_id)) continue;
+      if (cutoff && e.due_date > cutoff) continue;
 
       result[label.section].amount += Number(e.amount) || 0;
       result[label.section].count += 1;
+      if (e.due_date < todayValue) {
+        result[label.section].overdue += Number(e.amount) || 0;
+      }
     }
 
     return result;
-  }, [entries, labelById, scopeInfo]);
+  }, [entries, labelById, scopeInfo, totalsPeriod, todayValue]);
+
+  const periodText =
+    totalsPeriod === "month"
+      ? "this month"
+      : totalsPeriod === "30d"
+        ? "next 30 days"
+        : "all upcoming";
 
   // If the chosen label disappears (deleted), fall back to all.
   useEffect(() => {
@@ -1691,7 +1716,7 @@ export default function DuesCollectionsPage() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-slate-500">
-                      {meta.totalLabel}
+                      {meta.totalLabel} · {periodText}
                     </p>
                     <p className="truncate text-2xl font-bold tabular-nums text-slate-900">
                       {excluded ? "—" : money(totals[section].amount)}
@@ -1699,41 +1724,61 @@ export default function DuesCollectionsPage() {
                     <p className="text-xs text-slate-500">
                       {excluded
                         ? "Not in this selection"
-                        : `${totals[section].count} open ${totals[section].count === 1 ? "entry" : "entries"}`}
+                        : `${totals[section].count} open ${totals[section].count === 1 ? "entry" : "entries"}${totals[section].overdue > 0 ? ` · ${money(totals[section].overdue)} overdue` : ""}`}
                     </p>
                   </div>
                 </div>
               );
             })}
           </div>
-          <div className="w-full lg:w-72">
-            <Field label="Totals for">
-              <select
-                className={selectClass}
-                value={totalsScope}
-                onChange={(event) => setTotalsScope(event.target.value)}
-              >
-                <option value="all">All categories</option>
-                <option value="section:dues">All Dues</option>
-                <option value="section:collections">All Collections</option>
-                {ALL_SECTIONS.map((section) => (
-                  <optgroup key={section} label={SECTION_META[section].name}>
-                    {treeOrder
-                      .filter(({ label }) => label.section === section)
-                      .map(({ label, depth }) => (
-                        <option key={label.id} value={`label:${label.id}`}>
-                          {optionText(depth, label.name)}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </Field>
+          <div className="flex w-full flex-col gap-3 sm:flex-row lg:w-[34rem]">
+            <div className="w-full sm:w-1/2">
+              <Field label="Due">
+                <select
+                  className={selectClass}
+                  value={totalsPeriod}
+                  onChange={(event) =>
+                    setTotalsPeriod(
+                      event.target.value as "month" | "30d" | "all",
+                    )
+                  }
+                >
+                  <option value="month">This month (incl. overdue)</option>
+                  <option value="30d">Next 30 days (incl. overdue)</option>
+                  <option value="all">All upcoming</option>
+                </select>
+              </Field>
+            </div>
+            <div className="w-full sm:w-1/2">
+              <Field label="Totals for">
+                <select
+                  className={selectClass}
+                  value={totalsScope}
+                  onChange={(event) => setTotalsScope(event.target.value)}
+                >
+                  <option value="all">All categories</option>
+                  <option value="section:dues">All Dues</option>
+                  <option value="section:collections">All Collections</option>
+                  {ALL_SECTIONS.map((section) => (
+                    <optgroup key={section} label={SECTION_META[section].name}>
+                      {treeOrder
+                        .filter(({ label }) => label.section === section)
+                        .map(({ label, depth }) => (
+                          <option key={label.id} value={`label:${label.id}`}>
+                            {optionText(depth, label.name)}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </Field>
+            </div>
           </div>
         </div>
         <p className="mt-3 text-xs text-slate-500">
-          A label includes its sub-labels. Totals count every open entry, even
-          ones hidden from the calendar.
+          A label includes its sub-labels. Totals count open entries due in the
+          chosen period (plus anything overdue), even ones hidden from the
+          calendar.
         </p>
       </Card>
 
