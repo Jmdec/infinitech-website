@@ -1,9 +1,8 @@
 "use client";
 // components/tasks/ReviewDialog.tsx
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, Loader, RotateCcw } from "lucide-react";
-import AiSummary from "@/components/tasks/AiSummary";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,9 +12,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { adminFetch } from "@/lib/admin-fetch";
 
 type Decision = "accept" | "revise";
+
+export type ReviewScore = 1 | 2 | 3 | 4;
+
+// The score is for evaluation only. It is never shown to the employee,
+// who only ever sees the label.
+export const REVIEW_OPTIONS: { score: ReviewScore; label: string }[] = [
+  { score: 4, label: "Exceeded expectations" },
+  { score: 3, label: "Met requirements" },
+  { score: 2, label: "Accepted with minor differences" },
+  { score: 1, label: "Accepted with gaps" },
+];
 
 type ReviewTask = {
   id: number;
@@ -29,9 +38,10 @@ type Props = {
   remark: string | null;
   /** e.g. "Submitted Dec 1, 1:10 PM · 2h 5m worked" */
   meta: string;
-  hideTimer: boolean;
   note: string;
   onNoteChange: (note: string) => void;
+  score: ReviewScore | null;
+  onScoreChange: (score: ReviewScore | null) => void;
   reviewing: Decision | null;
   error: string;
   onSubmit: (decision: Decision) => void;
@@ -55,102 +65,16 @@ const CHOICES = [
   },
 ] as const;
 
-// Fallback quick-pick feedback. Used while the server is slow, when the
-// request fails, or when suggestions are disabled (hideTimer).
-const FEEDBACK_OPTIONS: Record<Decision, string[]> = {
-  revise: [
-    "Please correct the title and resubmit.",
-    "Some parts are missing or incomplete.",
-    "Please follow the instructions in the task details.",
-    "Please double-check for errors and typos.",
-    "Needs more detail.",
-  ],
-  accept: [
-    "Good job!",
-    "Great work, thank you!",
-    "Complete and well done.",
-    "Approved. Keep it up!",
-  ],
-};
+// Fixed quick-picks for revision requests. Not AI-generated.
+const REVISE_OPTIONS = [
+  "Please correct the title and resubmit.",
+  "Some parts are missing or incomplete.",
+  "Please follow the instructions in the task details.",
+  "Please double-check for errors and typos.",
+  "Needs more detail.",
+];
 
 const NOTE_MAX = 450;
-const SUGGEST_TIMEOUT_MS = 8000;
-
-type Suggestions = { items: string[]; ai: boolean };
-
-// Context-aware chips from the server (rules, or Ollama when enabled),
-// fetched once per decision while the dialog stays open on this task.
-// Any failure or timeout falls back to FEEDBACK_OPTIONS.
-function useSuggestions(
-  taskId: number,
-  decision: Decision | null,
-  enabled: boolean,
-) {
-  const [results, setResults] = useState<
-    Partial<Record<Decision, Suggestions>>
-  >({});
-
-  useEffect(() => {
-    if (!decision || results[decision]) return;
-
-    if (!enabled) {
-      setResults((r) => ({
-        ...r,
-        [decision]: { items: FEEDBACK_OPTIONS[decision], ai: false },
-      }));
-      return;
-    }
-
-    let cancelled = false;
-    const controller = new AbortController();
-    const timer = window.setTimeout(
-      () => controller.abort(),
-      SUGGEST_TIMEOUT_MS,
-    );
-
-    (async () => {
-      let value: Suggestions = { items: FEEDBACK_OPTIONS[decision], ai: false };
-      try {
-        const response = await adminFetch(
-          "/api/admin/task-management/ai/review/suggestions",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ task_id: taskId, decision }),
-            signal: controller.signal,
-          },
-        );
-        const json = await response.json().catch(() => ({}));
-        if (
-          response.ok &&
-          Array.isArray(json.suggestions) &&
-          json.suggestions.length > 0
-        ) {
-          value = {
-            items: json.suggestions as string[],
-            // "AI-suggested" label only when a real model wrote them.
-            ai: json.driver === "ollama",
-          };
-        }
-      } catch {
-        /* timeout or network error: keep the fallback */
-      } finally {
-        window.clearTimeout(timer);
-      }
-      if (!cancelled) setResults((r) => ({ ...r, [decision]: value }));
-    })();
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [decision, enabled, taskId]);
-
-  const current = decision ? results[decision] : undefined;
-  return { current, loading: Boolean(decision) && !current };
-}
 
 export default function ReviewDialog({ task, onClose, ...props }: Props) {
   return (
@@ -179,9 +103,10 @@ function ReviewBody({
   task,
   remark,
   meta,
-  hideTimer,
   note,
   onNoteChange,
+  score,
+  onScoreChange,
   reviewing,
   error,
   onSubmit,
@@ -190,24 +115,18 @@ function ReviewBody({
   // Nothing is preselected: the reviewer has to choose on purpose.
   const [decision, setDecision] = useState<Decision | null>(null);
 
-  // Same rule as AiSummary: Multimedia (hideTimer) gets the plain presets,
-  // because some suggestions are based on time vs. estimate.
-  const { current: suggestions, loading: suggesting } = useSuggestions(
-    task.id,
-    decision,
-    !hideTimer,
-  );
-
   const busy = reviewing !== null;
   const hasNote = note.trim() !== "";
   const missingNote = decision === "revise" && !hasNote;
+  const missingScore = decision === "accept" && score === null;
 
-  // Switching Accept <-> Needs revision clears the note, so a leftover
-  // "Good job!" never ends up in a revision request (and vice versa).
+  // Switching Accept <-> Needs revision clears the note and the score, so
+  // nothing from one decision leaks into the other.
   function chooseDecision(value: Decision) {
     if (value === decision) return;
     setDecision(value);
     onNoteChange("");
+    onScoreChange(null);
   }
 
   // Click a preset to add it to the note. Click again to remove it.
@@ -245,10 +164,6 @@ function ReviewBody({
         <p className="text-xs text-slate-500">{meta}</p>
       </div>
 
-      {!hideTimer && (
-        <AiSummary url={`/api/admin/task-management/ai/review/${task.id}`} />
-      )}
-
       <fieldset disabled={busy}>
         <legend className="mb-2 text-sm font-semibold text-slate-900">
           1. Choose your decision
@@ -280,6 +195,39 @@ function ReviewBody({
         </div>
       </fieldset>
 
+      {/* ACCEPT: pick one feedback option (required). Score stays hidden. */}
+      {decision === "accept" && (
+        <fieldset disabled={busy}>
+          <legend className="mb-2 text-sm font-semibold text-slate-900">
+            2. Feedback (required)
+          </legend>
+          <div className="space-y-2">
+            {REVIEW_OPTIONS.map((option) => {
+              const on = score === option.score;
+              return (
+                <label
+                  className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-sm transition focus-within:ring-2 focus-within:ring-blue-500 ${
+                    on
+                      ? "border-emerald-600 bg-emerald-50 font-semibold text-emerald-900"
+                      : "border-slate-200 bg-white text-slate-800 hover:border-slate-400"
+                  }`}
+                  key={option.score}
+                >
+                  <input
+                    checked={on}
+                    className="h-4 w-4 accent-emerald-600"
+                    name="review-feedback"
+                    onChange={() => onScoreChange(option.score)}
+                    type="radio"
+                  />
+                  {option.label}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+
       {decision && (
         <div>
           <label
@@ -288,51 +236,36 @@ function ReviewBody({
           >
             {decision === "revise"
               ? "2. What needs to be fixed? (required)"
-              : "2. Feedback (optional)"}
+              : "3. Additional note (optional)"}
           </label>
 
-          {/* Quick feedback options */}
-          <div
-            aria-busy={suggesting}
-            aria-label="Quick feedback"
-            className="mb-2 flex flex-wrap gap-1.5"
-            role="group"
-          >
-            {suggesting
-              ? [144, 112, 128, 96].map((w) => (
-                  <span
-                    aria-hidden="true"
-                    className="h-6 animate-pulse rounded-full bg-slate-100"
-                    key={w}
-                    style={{ width: `${w}px` }}
-                  />
-                ))
-              : suggestions?.items.map((option) => {
-                  const on = note.includes(option);
-                  return (
-                    <button
-                      aria-pressed={on}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 ${
-                        on
-                          ? decision === "accept"
-                            ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                            : "border-orange-500 bg-orange-50 text-orange-800"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
-                      }`}
-                      disabled={busy}
-                      key={option}
-                      onClick={() => toggleOption(option)}
-                      type="button"
-                    >
-                      {option}
-                    </button>
-                  );
-                })}
-          </div>
-          {suggestions?.ai && (
-            <p className="-mt-1 mb-2 text-[11px] text-slate-400">
-              AI-suggested. Edit as needed.
-            </p>
+          {/* Quick picks only for revisions */}
+          {decision === "revise" && (
+            <div
+              aria-label="Quick feedback"
+              className="mb-2 flex flex-wrap gap-1.5"
+              role="group"
+            >
+              {REVISE_OPTIONS.map((option) => {
+                const on = note.includes(option);
+                return (
+                  <button
+                    aria-pressed={on}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 ${
+                      on
+                        ? "border-orange-500 bg-orange-50 text-orange-800"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-400"
+                    }`}
+                    disabled={busy}
+                    key={option}
+                    onClick={() => toggleOption(option)}
+                    type="button"
+                  >
+                    {option}
+                  </button>
+                );
+              })}
+            </div>
           )}
 
           <textarea
@@ -344,7 +277,7 @@ function ReviewBody({
             placeholder={
               decision === "revise"
                 ? "Pick an option above or type your own note."
-                : "Pick an option above or type your own feedback."
+                : "Add a comment for the employee (optional)."
             }
             value={note}
           />
@@ -387,7 +320,7 @@ function ReviewBody({
                 ? "bg-orange-600 text-white hover:bg-orange-700"
                 : "bg-slate-300 text-slate-700"
           }
-          disabled={busy || !decision || missingNote}
+          disabled={busy || !decision || missingNote || missingScore}
           onClick={() => {
             if (decision) onSubmit(decision);
           }}

@@ -31,8 +31,9 @@ import DayPicker from "@/components/tasks/productivity/DayPicker";
 import ProductivityTiles from "@/components/tasks/productivity/ProductivityTiles";
 import ProductivityBadge from "@/components/tasks/productivity/ProductivityBadge";
 import DayReport from "@/components/tasks/productivity/DayReport";
-import AiSummary from "@/components/tasks/AiSummary";
-import ReviewDialog from "@/components/tasks/ReviewDialog";
+import ReviewDialog, {
+  type ReviewScore,
+} from "@/components/tasks/ReviewDialog";
 import type { ProductivityRow } from "@/lib/productivity";
 import { Button } from "@/components/ui/button";
 import {
@@ -441,7 +442,6 @@ const EmployeeSummaryRow = memo(function EmployeeSummaryRow({
   pauseText,
   hideTimer,
   productivity,
-  date,
 }: {
   summary: EmployeeSummary;
   nowMs: number;
@@ -453,7 +453,6 @@ const EmployeeSummaryRow = memo(function EmployeeSummaryRow({
   pauseText: (task: ManagedTask) => string | null;
   hideTimer: boolean;
   productivity?: ProductivityRow;
-  date: string;
 }) {
   const { all } = summary;
 
@@ -645,11 +644,6 @@ const EmployeeSummaryRow = memo(function EmployeeSummaryRow({
             )}
           </div>
           <DayReport row={productivity} />
-          {!hideTimer && (
-            <AiSummary
-              url={`/api/admin/task-management/ai/day?employee_id=${summary.id}&date=${date}`}
-            />
-          )}
           {listed.length === 0 && (
             <p className="rounded-xl bg-white px-3 py-4 text-center text-xs text-slate-500 ring-1 ring-slate-200">
               No ongoing, paused, or revision tasks.
@@ -1083,6 +1077,7 @@ export default function TaskManagementBoard({
   const [historyTask, setHistoryTask] = useState<ManagedTask | null>(null);
   const [reviewTarget, setReviewTarget] = useState<ManagedTask | null>(null);
   const [reviewNote, setReviewNote] = useState("");
+  const [reviewScore, setReviewScore] = useState<ReviewScore | null>(null);
   const [reviewing, setReviewing] = useState<"accept" | "revise" | null>(null);
   const [reviewError, setReviewError] = useState("");
 
@@ -1251,12 +1246,15 @@ export default function TaskManagementBoard({
   const openReview = useCallback((task: ManagedTask) => {
     setReviewTarget(task);
     setReviewNote("");
+    setReviewScore(null);
     setReviewError("");
   }, []);
 
   async function submitReview(decision: "accept" | "revise") {
     if (!reviewTarget) return;
     const note = reviewNote.trim();
+    if (decision === "accept" && !reviewScore)
+      return setReviewError("Choose a feedback option before accepting.");
     if (decision === "revise" && !note)
       return setReviewError("Tell the employee what needs to be corrected.");
 
@@ -1271,7 +1269,11 @@ export default function TaskManagementBoard({
           {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ note: note || null }),
+            body: JSON.stringify(
+              decision === "accept"
+                ? { note: note || null, score: reviewScore }
+                : { note },
+            ),
           },
         ),
       );
@@ -2040,7 +2042,6 @@ export default function TaskManagementBoard({
               <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 {shownSummaries.slice(0, visibleCount).map((summary) => (
                   <EmployeeSummaryRow
-                    date={productivity.date}
                     expanded={
                       expandedId === summary.id || shownSummaries.length === 1
                     }
@@ -2777,7 +2778,6 @@ export default function TaskManagementBoard({
       </Dialog>
       <ReviewDialog
         error={reviewError}
-        hideTimer={hideTimer}
         meta={
           reviewTarget
             ? `Submitted ${fmtWhen(
@@ -2792,9 +2792,11 @@ export default function TaskManagementBoard({
         note={reviewNote}
         onClose={() => setReviewTarget(null)}
         onNoteChange={setReviewNote}
+        onScoreChange={setReviewScore}
         onSubmit={(decision) => void submitReview(decision)}
         remark={reviewTarget ? (latestRemark(reviewTarget) ?? null) : null}
         reviewing={reviewing}
+        score={reviewScore}
         task={reviewTarget}
       />
       {/* ── Cancel confirmation ── */}
