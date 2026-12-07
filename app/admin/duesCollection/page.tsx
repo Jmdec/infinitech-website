@@ -1404,10 +1404,6 @@ export default function DuesCollectionsPage() {
     }
   };
 
-  const editingSeriesId =
-    editingId != null
-      ? (entries.find((e) => e.id === editingId)?.series_id ?? null)
-      : null;
   const selectedEntry =
     selectedId != null
       ? (entries.find((e) => e.id === selectedId) ?? null)
@@ -2750,8 +2746,15 @@ export default function DuesCollectionsPage() {
                 </Field>
               </div>
 
-              {!editingSeriesId && (
-                <Field label="Repeat">
+              {
+                <Field
+                  hint={
+                    editingId != null
+                      ? "Choosing a repeat rebuilds the later unpaid dates of this entry."
+                      : undefined
+                  }
+                  label="Repeat"
+                >
                   <select
                     className={selectClass}
                     value={form.repeat}
@@ -2769,8 +2772,8 @@ export default function DuesCollectionsPage() {
                     ))}
                   </select>
                 </Field>
-              )}
-              {!editingSeriesId && form.repeat !== "none" && (
+              }
+              {form.repeat !== "none" && (
                 <Field
                   hint="Leave empty to use the default (52 weeks / 12 months / 10 years)."
                   label="Repeat until"
