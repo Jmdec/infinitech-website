@@ -81,9 +81,8 @@ const DEFAULT_PDF_LOGO_WIDTH = 90;
 const NAVY = "#17365D";
 const LIGHT_BLUE = "#EDF3F8";
 const BORDER = "#BFBFBF";
-const DEFAULT_SIGNATORY_NAME = "MARIA KRISSA CHAREZ R. BONGON";
-const DEFAULT_SIGNATORY_TITLE =
-  "Executive Assistant to the CEO / Human Resource Officer";
+const DEFAULT_SIGNATORY_NAME = "ANGELLE S. SARMIENTO";
+const DEFAULT_SIGNATORY_TITLE = "CEO";
 
 async function trimLogoPadding(buffer: Buffer, skip = false): Promise<Buffer> {
   // Skipping trim entirely (previous fix) avoided clipping into
@@ -300,12 +299,15 @@ function signatureBlock(
   });
   return {
     columns: [
-      cell([
-        "________________________________",
-        employeeName,
-        "Employee",
-        "Date: ____________________",
-        ], employeeSignature),
+      cell(
+        [
+          "________________________________",
+          employeeName,
+          "Employee",
+          "Date: ____________________",
+        ],
+        employeeSignature,
+      ),
       cell([
         "________________________________",
         DEFAULT_SIGNATORY_NAME,

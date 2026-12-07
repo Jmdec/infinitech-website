@@ -37,7 +37,7 @@ import {
 
 export type { CompanyKey };
 
-// ── layout constants (mirrors generate-coe-docx.ts) 
+// ── layout constants (mirrors generate-coe-docx.ts)
 
 const HEADER_DISTANCE = 170;
 const FOOTER_DISTANCE = 141;
@@ -103,9 +103,8 @@ function scaleWidths(
   return scaled;
 }
 
-const DEFAULT_SIGNATORY_NAME = "MARIA KRISSA CHAREZ R. BONGON";
-const DEFAULT_SIGNATORY_TITLE =
-  "Executive Assistant to the CEO / Human Resource Officer";
+const DEFAULT_SIGNATORY_NAME = "ANGELLE S. SARMIENTO";
+const DEFAULT_SIGNATORY_TITLE = "CEO";
 
 // Same reasoning as the COE generators: exported logos usually carry
 // transparent padding, and the header height is derived from the image's
@@ -444,7 +443,10 @@ function signatureBlock(
   employeeSignature?: ClearancePayload["employee_signature"],
 ) {
   const width = Math.floor(PAGE_WIDTH_DXA / 2);
-  const cell = (lines: string[], signature?: ClearancePayload["employee_signature"]) =>
+  const cell = (
+    lines: string[],
+    signature?: ClearancePayload["employee_signature"],
+  ) =>
     new TableCell({
       width: { size: width, type: WidthType.DXA },
       margins: { top: 50, bottom: 50, left: 100, right: 100 },
@@ -496,12 +498,15 @@ function signatureBlock(
     rows: [
       new TableRow({
         children: [
-          cell([
-            "________________________________",
-            employeeName,
-            "Employee",
-            "Date: ____________________",
-          ], employeeSignature),
+          cell(
+            [
+              "________________________________",
+              employeeName,
+              "Employee",
+              "Date: ____________________",
+            ],
+            employeeSignature,
+          ),
           cell([
             "________________________________",
             DEFAULT_SIGNATORY_NAME,

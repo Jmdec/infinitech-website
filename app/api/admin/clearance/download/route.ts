@@ -27,8 +27,7 @@ import {
 export const runtime = "nodejs"; // needs fs (logo files) + sharp
 
 const MAX_ROWS = 50;
-const LARAVEL_API_URL =
-  process.env.LARAVEL_API_URL || "http://localhost:8000";
+const LARAVEL_API_URL = process.env.LARAVEL_API_URL || "http://localhost:8000";
 
 const VALID_COMPANIES = new Set(COMPANY_OPTIONS.map((o) => o.value));
 
@@ -140,7 +139,10 @@ export async function POST(request: NextRequest) {
         payload.employee.id_number
     ) {
       return NextResponse.json(
-        { success: false, message: "The clearance employee could not be verified." },
+        {
+          success: false,
+          message: "The clearance employee could not be verified.",
+        },
         { status: 404 },
       );
     }
@@ -151,6 +153,11 @@ export async function POST(request: NextRequest) {
         { headers: backendHeaders, cache: "no-store" },
       );
       if (!signatureResponse.ok) {
+        console.error(
+          "Signature fetch failed:",
+          signatureResponse.status,
+          await signatureResponse.text().catch(() => ""),
+        );
         return NextResponse.json(
           { success: false, message: "Unable to load the employee signature." },
           { status: signatureResponse.status },
@@ -160,7 +167,10 @@ export async function POST(request: NextRequest) {
       const mimeType = signatureResponse.headers.get("content-type");
       if (mimeType !== "image/png" && mimeType !== "image/jpeg") {
         return NextResponse.json(
-          { success: false, message: "The employee signature has an unsupported format." },
+          {
+            success: false,
+            message: "The employee signature has an unsupported format.",
+          },
           { status: 415 },
         );
       }
