@@ -84,6 +84,71 @@ const BORDER = "#BFBFBF";
 const DEFAULT_SIGNATORY_NAME = "ANGELLE S. SARMIENTO";
 const DEFAULT_SIGNATORY_TITLE = "CEO";
 
+/**
+ * Who signs Section F on the right-hand side. The download route fills this
+ * from the employee masterfile (the CEO's record + signature file in the
+ * backend). Every field is optional: anything missing falls back to the
+ * defaults above, and without a signature the line is left blank to sign by
+ * hand.
+ */
+export interface ClearanceSignatory {
+  /** Printed under the signature line. Uppercased automatically. */
+  name: string;
+  title: string;
+  /** Raw image bytes from the backend (PNG/JPEG). */
+  signature?: ClearancePayload["employee_signature"];
+}
+
+// A signature image after trimming, with its real pixel size.
+type SignatureImage = NonNullable<ClearancePayload["employee_signature"]> & {
+  width: number;
+  height: number;
+};
+
+// Printed signatures fit inside this box (pt), and sit on the line below it.
+const SIGNATURE_BOX = { width: 150, height: 42 };
+const SIGNATURE_LINE_WIDTH = 200;
+// How far (pt) the bottom of a signature dips below the line, like a real
+// pen signature. Raise it to push signatures lower, lower it to lift them.
+const SIGNATURE_OVERLAP = 8;
+// Two equal columns across the page, minus the side margins (LETTER = 612pt).
+const SIGNATURE_COLUMN_WIDTH = (612 - PAGE_SIDE_MARGIN * 2) / 2;
+
+function fitSignature(signature: SignatureImage) {
+  const scale = Math.min(
+    SIGNATURE_BOX.width / signature.width,
+    SIGNATURE_BOX.height / signature.height,
+  );
+  return {
+    width: Math.max(1, Math.round(signature.width * scale)),
+    height: Math.max(1, Math.round(signature.height * scale)),
+  };
+}
+
+// Trims the empty border around a signature and measures it, WITHOUT adding
+// any transparent padding (padding made dark fringes appear at the edges).
+async function normalizeSignature(
+  signature?: ClearancePayload["employee_signature"],
+): Promise<SignatureImage | undefined> {
+  if (!signature) return undefined;
+  try {
+    const { data, info } = await sharp(Buffer.from(signature.data))
+      .trim({ threshold: 10 })
+      .resize(600, 168, { fit: "inside", withoutEnlargement: true })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    return {
+      data: new Uint8Array(data),
+      mimeType: "image/png",
+      width: info.width,
+      height: info.height,
+    };
+  } catch (error) {
+    console.warn("Failed to process a signature image:", error);
+    return undefined;
+  }
+}
+
 async function trimLogoPadding(buffer: Buffer, skip = false): Promise<Buffer> {
   // Skipping trim entirely (previous fix) avoided clipping into
   // "ADVERTISING CORPORATION", but it also brought back the source PNG's
@@ -160,17 +225,6 @@ function bodyParagraph(
   return { text, fontSize: 9, margin: [0, 0, 0, 10], ...opts };
 }
 
-function labelValueTable(pairs: [string, string][]): Content {
-  const widths = pairs.flatMap(() => ["auto", "*"]);
-  const body = [
-    pairs.flatMap(([label, value]) => [
-      { text: label, bold: true, fillColor: LIGHT_BLUE, fontSize: 9 },
-      { text: value || "—", fontSize: 9 },
-    ]),
-  ];
-  return { table: { widths, body }, layout: gridLayout, margin: [0, 0, 0, 0] };
-}
-
 function headerCells(labels: string[]) {
   return labels.map((label) => ({
     text: label,
@@ -183,17 +237,35 @@ function headerCells(labels: string[]) {
 }
 
 function sectionA(employee: ClearancePayload["employee"]): Content {
+  // One table for both rows, so "Employee Name"/"Position" share a column
+  // and "Employee ID"/"Department" share a column, all lined up.
+  const label = (text: string) => ({
+    text,
+    bold: true,
+    fillColor: LIGHT_BLUE,
+    fontSize: 9,
+  });
+  const value = (text: string) => ({ text: text || "—", fontSize: 9 });
+
   return {
-    stack: [
-      labelValueTable([
-        ["Employee Name", employee.employee_name],
-        ["Employee ID", employee.id_number],
-      ]),
-      labelValueTable([
-        ["Position", employee.position],
-        ["Department", employee.department],
-      ]),
-    ],
+    table: {
+      widths: ["auto", "*", "auto", "*"],
+      body: [
+        [
+          label("Employee Name"),
+          value(employee.employee_name),
+          label("Employee ID"),
+          value(employee.id_number),
+        ],
+        [
+          label("Position"),
+          value(employee.position),
+          label("Department"),
+          value(employee.department),
+        ],
+      ],
+    },
+    layout: gridLayout,
     margin: [0, 0, 0, 12],
   };
 }
@@ -271,32 +343,75 @@ function sectionD(): Content {
 
 function signatureBlock(
   employeeName: string,
-  employeeSignature?: ClearancePayload["employee_signature"],
+  employeeSignature: SignatureImage | undefined,
+  signatory: { name: string; title: string; signature?: SignatureImage },
 ): Content {
-  const cell = (
-    lines: string[],
-    signature?: ClearancePayload["employee_signature"],
-  ) => ({
-    stack: signature
-      ? [
-          {
-            image: `data:${signature.mimeType};base64,${Buffer.from(signature.data).toString("base64")}`,
-            width: 150,
-            height: 42,
-            alignment: "center" as const,
-          },
-          ...lines.slice(1).map((line) => ({
-            text: line,
-            alignment: "center" as const,
-            fontSize: 9,
-          })),
-        ]
-      : lines.map((line) => ({
+  // Invisible block of a given height, used to reserve space.
+  const spacer = (height: number) => ({
+    canvas: [
+      {
+        type: "rect" as const,
+        x: 0,
+        y: 0,
+        w: 1,
+        h: Math.max(height, 0),
+        color: "#FFFFFF",
+      },
+    ],
+  });
+
+  // `lines[0]` is the old "____" text line; it is drawn as a real line now so
+  // the signature can rest directly on it.
+  const cell = (lines: string[], signature?: SignatureImage) => {
+    const size = signature ? fitSignature(signature) : null;
+
+    return {
+      stack: [
+        // Both columns reserve the same slot above the line, with or without
+        // an image, so the lines and names always sit level. The signature
+        // sits at the bottom of the slot, right on the line.
+        signature && size
+          ? {
+              stack: [
+                spacer(SIGNATURE_BOX.height - size.height),
+                {
+                  image: `data:${signature.mimeType};base64,${Buffer.from(signature.data).toString("base64")}`,
+                  width: size.width,
+                  height: size.height,
+                  alignment: "center" as const,
+                },
+              ],
+            }
+          : spacer(SIGNATURE_BOX.height),
+        {
+          canvas: [
+            {
+              type: "line" as const,
+              x1: 0,
+              y1: 0,
+              x2: SIGNATURE_LINE_WIDTH,
+              y2: 0,
+              lineWidth: 0.7,
+              lineColor: "#000000",
+            },
+          ],
+          // Pull the line up over the bottom of the signature, then add the
+          // same amount back below so the names don't move.
+          margin: [
+            (SIGNATURE_COLUMN_WIDTH - SIGNATURE_LINE_WIDTH) / 2,
+            -SIGNATURE_OVERLAP,
+            0,
+            3 + SIGNATURE_OVERLAP,
+          ] as [number, number, number, number],
+        },
+        ...lines.slice(1).map((line) => ({
           text: line,
           alignment: "center" as const,
           fontSize: 9,
         })),
-  });
+      ],
+    };
+  };
   return {
     columns: [
       cell(
@@ -308,12 +423,15 @@ function signatureBlock(
         ],
         employeeSignature,
       ),
-      cell([
-        "________________________________",
-        DEFAULT_SIGNATORY_NAME,
-        DEFAULT_SIGNATORY_TITLE,
-        "Date: ____________________",
-      ]),
+      cell(
+        [
+          "________________________________",
+          signatory.name,
+          signatory.title,
+          "Date: ____________________",
+        ],
+        signatory.signature,
+      ),
     ],
     margin: [0, 10, 0, 0],
   };
@@ -350,6 +468,7 @@ function buildFooter() {
 export async function generateClearancePdf(
   payload: ClearancePayload,
   companyKey: CompanyKey = DEFAULT_COMPANY_KEY,
+  signatory?: ClearanceSignatory,
 ): Promise<Buffer> {
   const profile = COMPANY_PROFILES[companyKey] ?? COMPANY_PROFILES.infinitech;
   const logoPath = path.join(process.cwd(), "public/images", profile.logoFile);
@@ -371,6 +490,14 @@ export async function generateClearancePdf(
   }
 
   const { employee, units, properties } = payload;
+  const employeeSignature = await normalizeSignature(
+    payload.employee_signature,
+  );
+  const resolvedSignatory = {
+    name: (signatory?.name?.trim() || DEFAULT_SIGNATORY_NAME).toUpperCase(),
+    title: signatory?.title?.trim() || DEFAULT_SIGNATORY_TITLE,
+    signature: await normalizeSignature(signatory?.signature),
+  };
 
   const docDefinition: TDocumentDefinitions = {
     pageSize: "LETTER",
@@ -424,7 +551,11 @@ export async function generateClearancePdf(
       bodyParagraph(
         "Based on the records and confirmations indicated in this form, the employee has completed the applicable company clearance requirements as of the date signed, subject to any subsequently discovered and properly documented accountability. This form records administrative clearance and does not waive rights or obligations provided by law, contract, or company policy.",
       ),
-      signatureBlock(employee.employee_name, payload.employee_signature),
+      signatureBlock(
+        employee.employee_name,
+        employeeSignature,
+        resolvedSignatory,
+      ),
     ],
     defaultStyle: { font: "Helvetica", fontSize: 9, lineHeight: 1.2 },
   };

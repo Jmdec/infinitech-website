@@ -21,6 +21,10 @@ import {
   ShadingType,
   BorderStyle,
   PageBreak,
+  HorizontalPositionAlign,
+  HorizontalPositionRelativeFrom,
+  VerticalPositionRelativeFrom,
+  TextWrappingType,
 } from "docx";
 import {
   type CompanyKey,
@@ -105,6 +109,79 @@ function scaleWidths(
 
 const DEFAULT_SIGNATORY_NAME = "ANGELLE S. SARMIENTO";
 const DEFAULT_SIGNATORY_TITLE = "CEO";
+
+/**
+ * Who signs Section F on the right-hand side. The download route fills this
+ * from the employee masterfile (the CEO's record + signature file in the
+ * backend). Every field is optional: anything missing falls back to the
+ * defaults above, and without a signature the line is left blank to sign by
+ * hand.
+ */
+export interface ClearanceSignatory {
+  /** Printed under the signature line. Uppercased automatically. */
+  name: string;
+  title: string;
+  /** Raw image bytes from the backend (PNG/JPEG). */
+  signature?: ClearancePayload["employee_signature"];
+}
+
+// A signature image after trimming, with its real pixel size.
+type SignatureImage = NonNullable<ClearancePayload["employee_signature"]> & {
+  width: number;
+  height: number;
+};
+
+// Printed signatures fit inside this box (px) without being stretched.
+const SIGNATURE_BOX = { width: 150, height: 42 };
+
+// ── signature placement (matches the PDF) ───────────────────────────────
+// The signature is a floating image anchored to the "____" line paragraph,
+// so it can sit ON the line instead of floating above it.
+//
+// SIGNATURE_OVERLAP: how far (pt) the bottom of the signature dips below the
+// underscore line, like a real pen signature. Raise it to push signatures
+// lower, lower it to lift them.
+const SIGNATURE_OVERLAP = 6;
+// Approx. distance (pt) from the top of the line paragraph to the underscore
+// line itself (9pt Segoe UI text, line box ~12pt, underscore near the bottom).
+const LINE_BASELINE_OFFSET = 10;
+const EMU_PER_PT = 12700;
+const PX_TO_PT = 0.75;
+
+function fitSignature(signature: SignatureImage) {
+  const scale = Math.min(
+    SIGNATURE_BOX.width / signature.width,
+    SIGNATURE_BOX.height / signature.height,
+  );
+  return {
+    width: Math.max(1, Math.round(signature.width * scale)),
+    height: Math.max(1, Math.round(signature.height * scale)),
+  };
+}
+
+// Trims the empty border around a signature and measures it, WITHOUT adding
+// any transparent padding (padding made dark fringes appear at the edges).
+async function normalizeSignature(
+  signature?: ClearancePayload["employee_signature"],
+): Promise<SignatureImage | undefined> {
+  if (!signature) return undefined;
+  try {
+    const { data, info } = await sharp(Buffer.from(signature.data))
+      .trim({ threshold: 10 })
+      .resize(600, 168, { fit: "inside", withoutEnlargement: true })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    return {
+      data: new Uint8Array(data),
+      mimeType: "image/png",
+      width: info.width,
+      height: info.height,
+    };
+  } catch (error) {
+    console.warn("Failed to process a signature image:", error);
+    return undefined;
+  }
+}
 
 // Same reasoning as the COE generators: exported logos usually carry
 // transparent padding, and the header height is derived from the image's
@@ -383,18 +460,6 @@ function sectionCTable(properties: ClearancePayload["properties"]) {
     );
   });
 
-  // "Other:" catch-all row, matching the uploaded template
-  // rows.push(
-  //   new TableRow({
-  //     children: [
-  //       dataCell("Other: ____________________", widths[0]),
-  //       blankCell(widths[1]),
-  //       blankCell(widths[2]),
-  //       blankCell(widths[3]),
-  //     ],
-  //   }),
-  // );
-
   return new Table({
     width: { size: PAGE_WIDTH_DXA, type: WidthType.DXA },
     alignment: AlignmentType.CENTER,
@@ -440,13 +505,45 @@ function sectionDTable() {
 
 function signatureBlock(
   employeeName: string,
-  employeeSignature?: ClearancePayload["employee_signature"],
+  employeeSignature: SignatureImage | undefined,
+  signatory: { name: string; title: string; signature?: SignatureImage },
 ) {
   const width = Math.floor(PAGE_WIDTH_DXA / 2);
-  const cell = (
-    lines: string[],
-    signature?: ClearancePayload["employee_signature"],
-  ) =>
+
+  // Floating image anchored to the "____" line paragraph. Its bottom edge
+  // lands SIGNATURE_OVERLAP pt below the line, centered in the column.
+  const floatingSignature = (signature: SignatureImage) => {
+    const size = fitSignature(signature);
+    const heightPt = size.height * PX_TO_PT;
+    const offsetPt = LINE_BASELINE_OFFSET + SIGNATURE_OVERLAP - heightPt;
+    return new ImageRun({
+      type: signature.mimeType === "image/png" ? "png" : "jpg",
+      data: signature.data,
+      transformation: size,
+      floating: {
+        horizontalPosition: {
+          relative: HorizontalPositionRelativeFrom.COLUMN,
+          align: HorizontalPositionAlign.CENTER,
+        },
+        verticalPosition: {
+          relative: VerticalPositionRelativeFrom.PARAGRAPH,
+          offset: Math.round(offsetPt * EMU_PER_PT),
+        },
+        wrap: { type: TextWrappingType.NONE },
+        behindDocument: false,
+        allowOverlap: true,
+        lockAnchor: true,
+        layoutInCell: true,
+      },
+      altText: {
+        title: "Signature",
+        description: "Signature provided for this signatory",
+        name: "signature",
+      },
+    });
+  };
+
+  const cell = (lines: string[], signature?: SignatureImage) =>
     new TableCell({
       width: { size: width, type: WidthType.DXA },
       margins: { top: 50, bottom: 50, left: 100, right: 100 },
@@ -456,30 +553,25 @@ function signatureBlock(
         left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
         right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
       },
-      children: lines.map((line, index) => {
-        if (index === 0 && signature) {
-          return new Paragraph({
-            alignment: AlignmentType.CENTER,
-            children: [
-              new ImageRun({
-                type: signature.mimeType === "image/png" ? "png" : "jpg",
-                data: signature.data,
-                transformation: { width: 150, height: 42 },
-                altText: {
-                  title: "Employee signature",
-                  description: "Signature provided for this employee",
-                  name: "employee-signature",
-                },
-              }),
-            ],
-          });
-        }
-
-        return new Paragraph({
+      children: [
+        // Both columns reserve the same empty slot above the line, with or
+        // without a signature, so the lines and names always sit level.
+        new Paragraph({
           alignment: AlignmentType.CENTER,
-          children: [run(line)],
-        });
-      }),
+          spacing: { before: 0, after: 0, line: 700, lineRule: "atLeast" },
+          children: [],
+        }),
+        ...lines.map(
+          (line, i) =>
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              children:
+                i === 0 && signature
+                  ? [run(line), floatingSignature(signature)]
+                  : [run(line)],
+            }),
+        ),
+      ],
     });
 
   return new Table({
@@ -507,12 +599,15 @@ function signatureBlock(
             ],
             employeeSignature,
           ),
-          cell([
-            "________________________________",
-            DEFAULT_SIGNATORY_NAME,
-            DEFAULT_SIGNATORY_TITLE,
-            "Date: ____________________",
-          ]),
+          cell(
+            [
+              "________________________________",
+              signatory.name,
+              signatory.title,
+              "Date: ____________________",
+            ],
+            signatory.signature,
+          ),
         ],
       }),
     ],
@@ -524,6 +619,7 @@ function signatureBlock(
 export async function generateClearanceDocx(
   payload: ClearancePayload,
   companyKey: CompanyKey = DEFAULT_COMPANY_KEY,
+  signatory?: ClearanceSignatory,
 ): Promise<Buffer> {
   const profile = COMPANY_PROFILES[companyKey] ?? COMPANY_PROFILES.infinitech;
   const logoPath = path.join(process.cwd(), "public/images", profile.logoFile);
@@ -592,6 +688,14 @@ export async function generateClearanceDocx(
     : DEFAULT_TOP_MARGIN_NO_LOGO;
 
   const { employee, units, properties } = payload;
+  const employeeSignature = await normalizeSignature(
+    payload.employee_signature,
+  );
+  const resolvedSignatory = {
+    name: (signatory?.name?.trim() || DEFAULT_SIGNATORY_NAME).toUpperCase(),
+    title: signatory?.title?.trim() || DEFAULT_SIGNATORY_TITLE,
+    signature: await normalizeSignature(signatory?.signature),
+  };
 
   const doc = new Document({
     sections: [
@@ -665,7 +769,11 @@ export async function generateClearanceDocx(
             "Based on the records and confirmations indicated in this form, the employee has completed the applicable company clearance requirements as of the date signed, subject to any subsequently discovered and properly documented accountability. This form records administrative clearance and does not waive rights or obligations provided by law, contract, or company policy.",
           ),
           spacer(180),
-          signatureBlock(employee.employee_name, payload.employee_signature),
+          signatureBlock(
+            employee.employee_name,
+            employeeSignature,
+            resolvedSignatory,
+          ),
         ],
       },
     ],

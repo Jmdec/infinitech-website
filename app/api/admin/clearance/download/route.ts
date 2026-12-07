@@ -9,11 +9,24 @@
 //
 // Returns the filled file. Nothing is stored here — the file is generated
 // on the fly, the same way the COE download works.
+//
+// ── SIGNATORY (Section F, right-hand side) ─────────────────────────────
+// The CEO's name, title and signature image are NOT hardcoded: they are read
+// from the employee masterfile in the backend, the same way the employee's
+// own signature is. Which employee is the CEO?
+//   1. CLEARANCE_SIGNATORY_EMPLOYEE_ID in .env (recommended, exact), or
+//   2. an Active employee whose position is exactly "CEO" /
+//      "Chief Executive Officer" (found through the masterfile search).
+// If nobody is found, or they have no signature file, the form still
+// generates: defaults for the name/title and a blank line to sign by hand.
 
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireAdminAuth } from "@/lib/admin-auth";
-import { generateClearanceDocx } from "@/lib/clearance/generate-clearance-docx";
+import {
+  generateClearanceDocx,
+  type ClearanceSignatory,
+} from "@/lib/clearance/generate-clearance-docx";
 import { generateClearancePdf } from "@/lib/clearance/generate-clearance-pdf";
 
 import { COMPANY_OPTIONS } from "@/components/admin/coe-types";
@@ -32,6 +45,9 @@ const LARAVEL_API_URL = process.env.LARAVEL_API_URL || "http://localhost:8000";
 const VALID_COMPANIES = new Set(COMPANY_OPTIONS.map((o) => o.value));
 
 const VALID_FORMATS = new Set<ClearanceDocFormat>(["docx", "pdf"]);
+
+const SIGNATORY_POSITION = /^(ceo|chief executive officer)$/i;
+const SIGNATORY_SEARCH_TERMS = ["CEO", "Chief Executive Officer"];
 
 const str = (v: unknown, max: number) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
@@ -88,6 +104,145 @@ function parsePayload(body: any): ClearanceDownloadPayload | null {
     company,
     format,
   };
+}
+
+type BackendHeaders = Record<string, string>;
+
+// "Angelle S. Sarmiento": first name, middle initial, last name, suffix.
+function formatSignatoryName(record: any): string {
+  const middle = String(record?.middle_name ?? "").trim();
+
+  return [
+    record?.first_name,
+    middle ? `${middle.charAt(0).toUpperCase()}.` : null,
+    record?.last_name,
+    record?.suffix,
+  ]
+    .map((part) => (typeof part === "string" ? part.trim() : part))
+    .filter(Boolean)
+    .join(" ");
+}
+
+// Same private endpoint the masterfile page uses for the employee signature.
+// Returns null (never throws) so a missing file doesn't block the form.
+async function fetchSignatureImage(
+  employeeId: number,
+  headers: BackendHeaders,
+): Promise<ClearanceSignatory["signature"] | null> {
+  const response = await fetch(
+    `${LARAVEL_API_URL}/api/employee-masterfile/${employeeId}/files/signature`,
+    { headers, cache: "no-store" },
+  );
+
+  if (!response.ok) {
+    console.warn(
+      `Signatory signature not loaded (employee ${employeeId}): HTTP ${response.status}`,
+    );
+
+    return null;
+  }
+
+  const mimeType = response.headers.get("content-type");
+
+  if (mimeType !== "image/png" && mimeType !== "image/jpeg") {
+    console.warn(
+      `Signatory signature has an unsupported format (employee ${employeeId}): ${mimeType}`,
+    );
+
+    return null;
+  }
+
+  return {
+    data: new Uint8Array(await response.arrayBuffer()),
+    mimeType,
+  };
+}
+
+async function findSignatoryRecord(
+  headers: BackendHeaders,
+): Promise<any | null> {
+  const configuredId = Number(process.env.CLEARANCE_SIGNATORY_EMPLOYEE_ID);
+
+  if (configuredId > 0) {
+    const response = await fetch(
+      `${LARAVEL_API_URL}/api/employee-masterfile/${configuredId}`,
+      { headers, cache: "no-store" },
+    );
+
+    if (!response.ok) return null;
+
+    return (await response.json())?.data ?? null;
+  }
+
+  // CLEARANCE_SIGNATORY_ID_NUMBER (e.g. "19-0001") pins the signatory by the
+  // ID number shown in the masterfile table. Without it, we look for an
+  // Active employee whose position is exactly CEO / Chief Executive Officer.
+  const configuredIdNumber = (
+    process.env.CLEARANCE_SIGNATORY_ID_NUMBER ?? ""
+  ).trim();
+  const terms = configuredIdNumber
+    ? [configuredIdNumber]
+    : SIGNATORY_SEARCH_TERMS;
+
+  for (const term of terms) {
+    const response = await fetch(
+      `${LARAVEL_API_URL}/api/employee-masterfile?search=${encodeURIComponent(term)}`,
+      { headers, cache: "no-store" },
+    );
+
+    if (!response.ok) {
+      console.warn(
+        `Signatory search "${term}" failed: HTTP ${response.status}`,
+      );
+      continue;
+    }
+
+    const list = (await response.json())?.data;
+    const match = Array.isArray(list)
+      ? list.find((e: any) =>
+          configuredIdNumber
+            ? String(e?.id_number ?? "").trim() === configuredIdNumber
+            : String(e?.status ?? "")
+                .trim()
+                .toLowerCase() === "active" &&
+              SIGNATORY_POSITION.test(String(e?.position ?? "").trim()),
+        )
+      : null;
+
+    if (match) return match;
+  }
+
+  return null;
+}
+
+async function loadSignatory(
+  headers: BackendHeaders,
+): Promise<ClearanceSignatory | undefined> {
+  try {
+    const record = await findSignatoryRecord(headers);
+
+    if (!record) {
+      console.warn(
+        "No CEO found in the employee masterfile. Set CLEARANCE_SIGNATORY_EMPLOYEE_ID in .env, or make sure an Active employee has the position 'CEO'. Using the default signatory.",
+      );
+
+      return undefined;
+    }
+
+    const signature = record.signature_path
+      ? await fetchSignatureImage(Number(record.id), headers)
+      : null;
+
+    return {
+      name: formatSignatoryName(record),
+      title: String(record.position ?? "").trim(),
+      signature: signature ?? undefined,
+    };
+  } catch (error) {
+    console.warn("Could not load the clearance signatory:", error);
+
+    return undefined;
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -153,11 +308,6 @@ export async function POST(request: NextRequest) {
         { headers: backendHeaders, cache: "no-store" },
       );
       if (!signatureResponse.ok) {
-        console.error(
-          "Signature fetch failed:",
-          signatureResponse.status,
-          await signatureResponse.text().catch(() => ""),
-        );
         return NextResponse.json(
           { success: false, message: "Unable to load the employee signature." },
           { status: signatureResponse.status },
@@ -181,10 +331,13 @@ export async function POST(request: NextRequest) {
       };
     }
 
+    // The CEO's name, title and signature come from the masterfile too.
+    const signatory = await loadSignatory(backendHeaders);
+
     const file =
       format === "pdf"
-        ? await generateClearancePdf(docPayload, company)
-        : await generateClearanceDocx(docPayload, company);
+        ? await generateClearancePdf(docPayload, company, signatory)
+        : await generateClearanceDocx(docPayload, company, signatory);
 
     const filename = buildClearanceFilename(
       payload.employee.employee_name,
