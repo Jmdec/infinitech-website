@@ -32,7 +32,8 @@ export type DcEntryPayload = {
   particulars: string;
   amount: number;
   due_date: string;
-  repeat?: DcRepeat; // only used when creating
+  repeat?: DcRepeat; // used when creating, or when turning a one-off entry into a series
+  repeat_until?: string; // yyyy-MM-dd, optional end date of the repeats
 };
 
 const BASE = "/api/admin/dues-collections";

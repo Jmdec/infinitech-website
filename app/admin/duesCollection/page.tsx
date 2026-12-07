@@ -73,6 +73,7 @@ type EntryForm = {
   amount: string;
   due_date: string;
   repeat: DcRepeat;
+  repeat_until: string;
 };
 
 type LabelForm = {
@@ -110,6 +111,7 @@ const EMPTY_FORM: EntryForm = {
   amount: "",
   due_date: "",
   repeat: "none",
+  repeat_until: "",
 };
 
 const REPEAT_OPTIONS: { value: DcRepeat; label: string; short: string }[] = [
@@ -1208,6 +1210,7 @@ export default function DuesCollectionsPage() {
       amount: String(entry.amount),
       due_date: entry.due_date.slice(0, 10),
       repeat: "none",
+      repeat_until: "",
     });
     setFormOpen(true);
   };
@@ -1244,6 +1247,10 @@ export default function DuesCollectionsPage() {
       amount,
       due_date: form.due_date,
       repeat: form.repeat,
+      repeat_until:
+        form.repeat !== "none" && form.repeat_until
+          ? form.repeat_until
+          : undefined,
     };
     let lastRepeatDate = "";
 
@@ -1251,6 +1258,7 @@ export default function DuesCollectionsPage() {
     try {
       if (editingId != null) {
         replaceEntry(await updateDcEntry(editingId, payload));
+        if (payload.repeat !== "none") await loadAll(); // new repeats were created
       } else {
         const created = await createDcEntry(payload);
 
@@ -1396,6 +1404,10 @@ export default function DuesCollectionsPage() {
     }
   };
 
+  const editingSeriesId =
+    editingId != null
+      ? (entries.find((e) => e.id === editingId)?.series_id ?? null)
+      : null;
   const selectedEntry =
     selectedId != null
       ? (entries.find((e) => e.id === selectedId) ?? null)
@@ -2738,7 +2750,7 @@ export default function DuesCollectionsPage() {
                 </Field>
               </div>
 
-              {editingId == null && (
+              {!editingSeriesId && (
                 <Field label="Repeat">
                   <select
                     className={selectClass}
@@ -2756,6 +2768,21 @@ export default function DuesCollectionsPage() {
                       </option>
                     ))}
                   </select>
+                </Field>
+              )}
+              {!editingSeriesId && form.repeat !== "none" && (
+                <Field
+                  hint="Leave empty to use the default (52 weeks / 12 months / 10 years)."
+                  label="Repeat until"
+                >
+                  <Input
+                    min={form.due_date || undefined}
+                    type="date"
+                    value={form.repeat_until}
+                    onChange={(event) =>
+                      setForm({ ...form, repeat_until: event.target.value })
+                    }
+                  />
                 </Field>
               )}
             </div>
