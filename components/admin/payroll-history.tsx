@@ -239,6 +239,24 @@ const changedKeys = (
 const labelOf = (key: keyof PayrollEntryRecord) =>
   COMPARE_KEYS.find((c) => c.key === key)?.label ?? String(key);
 
+// other_de_minimis is saved as 0 (it is inside basic pay). Get it back:
+// basic = gross - everything else, de minimis = basic x 2 - monthly rate.
+const withDeMinimis = (e: PayrollEntryRecord): PayrollEntryRecord => {
+  if (num(e.other_de_minimis) !== 0) return e;
+
+  const basic = round2(
+    num(e.gross_income) -
+      num(e.meal_allowance) -
+      num(e.load_allowance) -
+      num(e.overtime) -
+      num(e.rest_day) -
+      num(e.perfect_attendance_amount) -
+      num(e.earnings_adjustment),
+  );
+  const deMin = Math.max(0, round2(basic * 2 - num(e.monthly_rate)));
+
+  return deMin > 0 ? { ...e, other_de_minimis: deMin } : e;
+};
 const W = "w-[110px] min-w-[110px]";
 
 // History tab: read-only view of saved payroll, with payslip preview/download.
@@ -341,12 +359,16 @@ export default function PayrollHistory({
       null)
     : null;
 
-  const entries = current?.entries ?? [];
+  const entries = useMemo(
+    () => (current?.entries ?? []).map(withDeMinimis),
+    [current],
+  );
 
   const previousById = useMemo(() => {
     const map = new Map<number, PayrollEntryRecord>();
 
-    for (const e of previous?.entries ?? []) map.set(Number(e.employee_id), e);
+    for (const e of previous?.entries ?? [])
+      map.set(Number(e.employee_id), withDeMinimis(e));
 
     return map;
   }, [previous]);

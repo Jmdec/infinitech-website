@@ -2398,13 +2398,18 @@ export default function PayrollPage() {
       const perfect = num(s.perfect_attendance_amount);
       const adj = num(s.earnings_adjustment);
       const gross = num(s.gross_income);
+      const monthly = num(s.monthly_rate);
+      const basic = round2(gross - meal - load - ot - rest - perfect - adj);
+      // other_de_minimis is saved as 0 (it is already inside basic pay),
+      // so get it back from basic pay: basic x 2 - monthly rate.
+      const deMin = Math.max(0, round2(basic * 2 - monthly));
 
       result = {
         ...result,
-        monthlyRate: num(s.monthly_rate),
-        deMinimis: num(s.other_de_minimis),
+        monthlyRate: monthly,
+        deMinimis: num(s.other_de_minimis) || deMin,
         dailyRate: num(s.daily_rate),
-        basicPay: round2(gross - meal - load - ot - rest - perfect - adj),
+        basicPay: basic,
         mealAllowance: meal,
         loadAllowance: load,
         overtime: ot,
