@@ -2400,9 +2400,13 @@ export default function PayrollPage() {
       const gross = num(s.gross_income);
       const monthly = num(s.monthly_rate);
       const basic = round2(gross - meal - load - ot - rest - perfect - adj);
-      // other_de_minimis is saved as 0 (it is already inside basic pay),
-      // so get it back from basic pay: basic x 2 - monthly rate.
-      const deMin = Math.max(0, round2(basic * 2 - monthly));
+      // other_de_minimis is saved as 0 (it is already inside the daily rate).
+      // daily rate = (monthly + de minimis) / working days, so go backwards.
+      // Works for old saves too, because the saved daily rate never changed.
+      const deMin = Math.max(
+        0,
+        Math.round(num(s.daily_rate) * workingDays - monthly),
+      );
 
       result = {
         ...result,

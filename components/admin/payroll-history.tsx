@@ -172,7 +172,7 @@ function entryToPayslip(
         num(entry.earnings_adjustment),
     ),
     deMinimis: 0,
-  
+
     overtime: num(entry.overtime),
     restDay: num(entry.rest_day),
     mealAllowance,
@@ -239,21 +239,35 @@ const changedKeys = (
 const labelOf = (key: keyof PayrollEntryRecord) =>
   COMPARE_KEYS.find((c) => c.key === key)?.label ?? String(key);
 
-// other_de_minimis is saved as 0 (it is inside basic pay). Get it back:
-// basic = gross - everything else, de minimis = basic x 2 - monthly rate.
-const withDeMinimis = (e: PayrollEntryRecord): PayrollEntryRecord => {
+// Working days of the month (22, only February is reduced). Same rule as the
+// Payroll page.
+const workingDaysOf = (year: number, month: number): number => {
+  if (month !== 2) return 22;
+
+  const last = new Date(year, 2, 0).getDate();
+  let count = 0;
+
+  for (let d = 1; d <= last; d++) {
+    const dow = new Date(year, 1, d).getDay();
+
+    if (dow !== 0 && dow !== 6) count++;
+  }
+
+  return count;
+};
+
+// other_de_minimis is saved as 0 (it is inside the daily rate). Get it back:
+// daily rate x working days - monthly rate.
+const withDeMinimis = (
+  e: PayrollEntryRecord,
+  workingDays: number,
+): PayrollEntryRecord => {
   if (num(e.other_de_minimis) !== 0) return e;
 
-  const basic = round2(
-    num(e.gross_income) -
-      num(e.meal_allowance) -
-      num(e.load_allowance) -
-      num(e.overtime) -
-      num(e.rest_day) -
-      num(e.perfect_attendance_amount) -
-      num(e.earnings_adjustment),
+  const deMin = Math.max(
+    0,
+    Math.round(num(e.daily_rate) * workingDays - num(e.monthly_rate)),
   );
-  const deMin = Math.max(0, round2(basic * 2 - num(e.monthly_rate)));
 
   return deMin > 0 ? { ...e, other_de_minimis: deMin } : e;
 };
@@ -360,18 +374,24 @@ export default function PayrollHistory({
     : null;
 
   const entries = useMemo(
-    () => (current?.entries ?? []).map(withDeMinimis),
-    [current],
+    () =>
+      (current?.entries ?? []).map((e) =>
+        withDeMinimis(e, workingDaysOf(year, month)),
+      ),
+    [current, year, month],
   );
 
   const previousById = useMemo(() => {
     const map = new Map<number, PayrollEntryRecord>();
 
     for (const e of previous?.entries ?? [])
-      map.set(Number(e.employee_id), withDeMinimis(e));
+      map.set(
+        Number(e.employee_id),
+        withDeMinimis(e, workingDaysOf(year, month)),
+      );
 
     return map;
-  }, [previous]);
+  }, [previous, year, month]);
 
   const employeeById = useMemo(() => {
     const map = new Map<number, Employee>();
