@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { ArrowRight, Lock, Sparkles, Unlock } from "lucide-react";
+import { ArrowRight, Lock, CalendarCheck, Unlock } from "lucide-react";
 import {
   LEAVE_CREDITS_PER_EMPLOYEE,
   fmtDateObj,
@@ -95,7 +95,7 @@ export default function LeaveCreditsPage() {
                     key={i}
                   >
                     {leave.unlocked ? (
-                      <Sparkles className="h-4 w-4" />
+                      <CalendarCheck className="h-4 w-4" />
                     ) : (
                       <Lock className="h-4 w-4" />
                     )}
