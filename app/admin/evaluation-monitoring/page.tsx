@@ -5,14 +5,17 @@
 // Records are sourced from the Employee Masterfile.
 // The "Requests" tab lists evaluation requests filed by employees.
 // The "Online evaluation" tab is the online Performance Appraisal form.
+// The "Log" tab lists who changed which evaluation, and when.
 //
 // Expected API (adjust the URLs/shape to your backend):
 //   GET   /api/admin/evaluation-monitoring            -> { data: EvalRecord[] }
 //   PATCH /api/admin/evaluation-monitoring/:id        -> body: EvalPatch
 //   GET   /api/admin/evaluation-requests?status=...   -> { data: EvalRequest[] }  (pending count)
+//   GET   /api/admin/evaluation-logs                  -> { data: EvaluationLogEntry[], meta }
 //
 // Place at app/admin/evaluation-monitoring/page.tsx, with
-// evaluation-requests-panel.tsx and online-evaluations-panel.tsx in the same folder.
+// evaluation-requests-panel.tsx, online-evaluations-panel.tsx and
+// evaluation-logs-panel.tsx in the same folder.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -34,6 +37,7 @@ import {
   ClipboardCheck,
   Download,
   FileText,
+  History,
   Trash2,
   Inbox,
   List,
@@ -60,6 +64,7 @@ import EvaluationRequestsPanel from "./evaluation-requests-panel";
 import OnlineEvaluationsPanel, {
   type EvaluationSeed,
 } from "./online-evaluations-panel";
+import EvaluationLogsPanel from "@/components/admin/evaluation-monitoring/evaluation-logs-panel";
 
 /* ============================================================================
  * SCHEDULE RULES
@@ -131,7 +136,7 @@ type EmployeeOption = {
   date_hired: string;
 };
 
-type ViewMode = "list" | "calendar" | "requests" | "evaluations";
+type ViewMode = "list" | "calendar" | "requests" | "evaluations" | "logs";
 type StatusTab = "Probationary" | "Regular";
 const FIRST_REMARKS: FirstRemarks[] = [
   "For further evaluation",
@@ -431,6 +436,11 @@ export default function EvaluationMonitoringPage() {
   const [picked, setPicked] = useState<EmployeeOption | null>(null);
   // Employee to evaluate when jumping to the "Online evaluation" tab.
   const [evalSeed, setEvalSeed] = useState<EvaluationSeed | null>(null);
+  // Employee whose history is shown when jumping to the "Log" tab.
+  const [logEmployee, setLogEmployee] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
 
   const today = new Date();
   const todayValue = dateValue(today);
@@ -732,6 +742,17 @@ export default function EvaluationMonitoringPage() {
     setView("evaluations");
   };
 
+  // Jump to the Log tab showing only this employee's history.
+  const openHistory = () => {
+    if (!selected) return;
+    setLogEmployee({
+      id: selected.employee_id,
+      name: selected.employee_name,
+    });
+    closeDetails();
+    setView("logs");
+  };
+
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selected || !form) return;
@@ -930,8 +951,8 @@ export default function EvaluationMonitoringPage() {
             <div
               role="tablist"
               aria-label="Evaluation view"
-              className="inline-flex shrink-0 self-start rounded-lg bg-slate-50 p-1"
-              style={{ display: "inline-flex", gap: 4 }}
+              className="inline-flex shrink-0 self-start overflow-x-auto rounded-lg bg-slate-50 p-1"
+              style={{ display: "inline-flex", gap: 4, maxWidth: "100%" }}
             >
               {(
                 [
@@ -939,13 +960,18 @@ export default function EvaluationMonitoringPage() {
                   ["calendar", "Calendar", CalendarDays],
                   ["requests", "Requests", Inbox],
                   ["evaluations", "Online evaluation", ClipboardCheck],
+                  ["logs", "Log", History],
                 ] as const
               ).map(([key, label, Icon]) => (
                 <button
                   key={key}
                   role="tab"
                   aria-selected={view === key}
-                  onClick={() => setView(key)}
+                  onClick={() => {
+                    setView(key);
+                    // Clicking the Log tab directly shows everyone's history.
+                    setLogEmployee(null);
+                  }}
                   style={TAB_STYLE}
                   className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${view === key ? "bg-white text-cyan-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
                 >
@@ -1051,7 +1077,13 @@ export default function EvaluationMonitoringPage() {
         <div
           className={`grid items-start gap-6 ${view === "calendar" ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""}`}
         >
-          {view === "evaluations" ? (
+          {view === "logs" ? (
+            /* ───────── LOG ───────── */
+            <EvaluationLogsPanel
+              employee={logEmployee}
+              onClearEmployee={() => setLogEmployee(null)}
+            />
+          ) : view === "evaluations" ? (
             /* ───────── ONLINE EVALUATION ───────── */
             <OnlineEvaluationsPanel
               startSeed={evalSeed}
@@ -1838,6 +1870,9 @@ export default function EvaluationMonitoringPage() {
                       <Upload className="h-4 w-4" />
                     )}{" "}
                     Upload evaluation
+                  </Button>
+                  <Button type="button" variant="outline" onClick={openHistory}>
+                    <History className="h-4 w-4" /> History
                   </Button>
                   <input
                     ref={fileRef}
