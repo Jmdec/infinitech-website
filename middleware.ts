@@ -390,6 +390,9 @@ function protectedApi(
     if (area === "attendance-logs") {
       return { directory: "leave_requests", action: "edit" };
     }
+    if (area === "evaluation-logs") {
+      return { directory: "evaluations", action: "edit" };
+    }
     if (area === "settings") {
       return { action: "view", superadminOnly: true };
     }
