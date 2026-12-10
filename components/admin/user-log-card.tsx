@@ -1,7 +1,7 @@
 "use client";
 // components/admin/user-log-card.tsx
-// "User log" tab for the Settings page. Same data and filters as the
-// System audit log dialog on the User Access page (/api/admin/activity-logs).
+// "User log" tab for the Settings page.
+// Shows only who logged in or logged out, and when.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
@@ -16,24 +16,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-type Directory = { id: number; key: string; label: string };
-
 type ActivityRow = {
   id: number;
   user_name: string | null;
-  directory_key: string | null;
-  description: string | null;
-  action: string;
-  method: string;
-  path: string;
-  status: number;
+  action: string; // "login" | "logout"
   outcome: string;
-  ip: string | null;
   created_at: string;
 };
 
-// Page views are not logged, only these actions.
-const ACTIVITY_ACTIONS = ["create", "edit", "delete", "export"] as const;
+const AUTH_ACTIONS = ["login", "logout"] as const;
 
 const SELECT_CONTENT_CLASS =
   "z-[999] border border-slate-200 bg-white text-slate-900 shadow-xl ";
@@ -59,29 +50,11 @@ const formatDateTime = (value?: string | null) => {
 };
 
 export default function UserLogCard() {
-  const [directories, setDirectories] = useState<Directory[]>([]);
   const [activity, setActivity] = useState<ActivityRow[] | null>(null);
   const [page, setPage] = useState({ current: 1, last: 1 });
-  const [directory, setDirectory] = useState("");
   const [action, setAction] = useState("");
   const [search, setSearch] = useState("");
   const requestRef = useRef(0);
-
-  // Directory names for the filter and for the row labels.
-  useEffect(() => {
-    (async () => {
-      try {
-        const result = await readJson(
-          await fetch("/api/admin/access-management/directories", {
-            cache: "no-store",
-          }),
-        );
-        setDirectories(result.data ?? []);
-      } catch {
-        setDirectories([]); // the log still works, rows show the raw key
-      }
-    })();
-  }, []);
 
   const load = useCallback(
     async (pageNumber = 1) => {
@@ -89,8 +62,8 @@ export default function UserLogCard() {
       setActivity(null);
       try {
         const query = new URLSearchParams({ page: String(pageNumber) });
-        if (directory) query.set("directory", directory);
-        if (action) query.set("action", action);
+        // Always limited to login/logout. "All" sends both.
+        query.set("action", action || AUTH_ACTIONS.join(","));
         if (search.trim()) query.set("search", search.trim());
         const result = await readJson(
           await fetch(`/api/admin/activity-logs?${query}`, {
@@ -114,7 +87,7 @@ export default function UserLogCard() {
         setPage({ current: 1, last: 1 });
       }
     },
-    [directory, action, search],
+    [action, search],
   );
 
   // Reload when a filter changes. Typing in the search box waits 300ms.
@@ -126,11 +99,10 @@ export default function UserLogCard() {
     return () => window.clearTimeout(timer);
   }, [load, search]);
 
-  const filtersActive = Boolean(search.trim() || directory || action);
+  const filtersActive = Boolean(search.trim() || action);
 
   const clearFilters = () => {
     setSearch("");
-    setDirectory("");
     setAction("");
   };
 
@@ -143,7 +115,7 @@ export default function UserLogCard() {
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-slate-900">User log</h2>
           <p className="text-sm text-slate-500">
-            Every create, edit, delete and export across all directories.
+            Who logged in or logged out, and when.
           </p>
         </div>
       </div>
@@ -156,44 +128,24 @@ export default function UserLogCard() {
             aria-label="Search user log"
             className="pl-9"
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search user or path"
+            placeholder="Search user"
             value={search}
           />
         </div>
-
-        <Select
-          onValueChange={(value) => setDirectory(value === "all" ? "" : value)}
-          value={directory || "all"}
-        >
-          <SelectTrigger
-            aria-label="Filter log by directory"
-            className="w-full sm:w-[220px]"
-          >
-            <SelectValue placeholder="All directories" />
-          </SelectTrigger>
-          <SelectContent className={SELECT_CONTENT_CLASS} position="popper">
-            <SelectItem value="all">All directories</SelectItem>
-            {directories.map((item) => (
-              <SelectItem key={item.id} value={item.key}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
 
         <Select
           onValueChange={(value) => setAction(value === "all" ? "" : value)}
           value={action || "all"}
         >
           <SelectTrigger
-            aria-label="Filter log by action"
+            aria-label="Filter log by login or logout"
             className="w-full sm:w-[150px]"
           >
-            <SelectValue placeholder="All actions" />
+            <SelectValue placeholder="Login & logout" />
           </SelectTrigger>
           <SelectContent className={SELECT_CONTENT_CLASS} position="popper">
-            <SelectItem value="all">All actions</SelectItem>
-            {ACTIVITY_ACTIONS.map((item) => (
+            <SelectItem value="all">Login &amp; logout</SelectItem>
+            {AUTH_ACTIONS.map((item) => (
               <SelectItem className="capitalize" key={item} value={item}>
                 {item}
               </SelectItem>
@@ -223,48 +175,37 @@ export default function UserLogCard() {
         ) : activity.length === 0 ? (
           <p className="px-4 py-12 text-center text-sm text-slate-500">
             {filtersActive
-              ? "No activity matches these filters."
-              : "No activity recorded yet."}
+              ? "No logins or logouts match these filters."
+              : "No logins or logouts recorded yet."}
           </p>
         ) : (
           <ol className="divide-y divide-slate-100">
             {activity.map((row) => {
-              const directoryLabel =
-                directories.find((item) => item.key === row.directory_key)
-                  ?.label ??
-                row.directory_key ??
-                "—";
+              const isLogin = row.action === "login";
               const failed = row.outcome !== "success";
               return (
                 <li
                   className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 text-sm sm:px-6"
                   key={row.id}
                 >
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-900">
-                      {row.description ??
-                        `${row.action.charAt(0).toUpperCase()}${row.action.slice(1)} · ${directoryLabel}`}
-                    </p>
-                    <p
-                      className="truncate text-xs text-slate-500"
-                      title={`${row.method} ${row.path}`}
-                    >
-                      {row.user_name ?? "System"}
-                      <span className="text-slate-300">{" · "}</span>
-                      {directoryLabel}
-                      {row.ip ? ` · ${row.ip}` : ""}
-                    </p>
-                  </div>
+                  <p className="min-w-0 truncate font-medium text-slate-900">
+                    {row.user_name ?? "Unknown user"}
+                  </p>
                   <div className="flex items-center gap-3">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
-                        failed
-                          ? "bg-rose-50 text-rose-700"
+                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                        isLogin
+                          ? "bg-emerald-50 text-emerald-700"
                           : "bg-slate-100 text-slate-600"
                       }`}
                     >
-                      {row.outcome}
+                      {isLogin ? "Logged in" : "Logged out"}
                     </span>
+                    {failed && (
+                      <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
+                        Failed
+                      </span>
+                    )}
                     <time className="whitespace-nowrap text-xs text-slate-500">
                       {formatDateTime(row.created_at)}
                     </time>

@@ -18,6 +18,8 @@ async function proxy(request: NextRequest) {
   }
 
   const authorization = request.headers.get("authorization");
+  // The admin's own session token (cookie), so Laravel can tell WHO did it.
+  const adminToken = request.cookies.get("adminToken")?.value;
 
   if (!authorization) {
     return NextResponse.json(
@@ -38,6 +40,7 @@ async function proxy(request: NextRequest) {
         headers: {
           Accept: "application/json",
           Authorization: authorization,
+          ...(adminToken ? { "X-Admin-Token": adminToken } : {}),
           ...(hasBody ? { "Content-Type": "application/json" } : {}),
         },
         body: hasBody ? await request.text() : undefined,

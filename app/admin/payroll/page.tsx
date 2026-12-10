@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/select";
 import { type Employee } from "@/components/admin/employee-types";
 import PayrollHistory from "@/components/admin/payroll-history";
+import PayrollLogs from "@/components/admin/payroll-logs";
 import {
   downloadAllPayslips,
   downloadPayslip,
@@ -145,7 +146,7 @@ const stableInputs = (o: Record<string, RowInput>) =>
       .map((k) => [k, o[k]]),
   );
 
-type Tab = "payroll" | "payslip" | "history" | "contributions";
+type Tab = "payroll" | "payslip" | "history" | "contributions" | "logs";
 type View = "form" | "table";
 
 // True while the chosen period is final saved. Read by <Field> so every input
@@ -219,6 +220,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "payslip", label: "Payslip" },
   { key: "history", label: "History" },
   { key: "contributions", label: "Government References" },
+  { key: "logs", label: "Logs" },
 ];
 
 // SSS, PhilHealth and Pag-IBIG are automatic, so they are not typed inputs.
@@ -1698,6 +1700,7 @@ export default function PayrollPage() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [saving, setSaving] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   // Payslips generated after a successful save.
@@ -2494,14 +2497,6 @@ export default function PayrollPage() {
   const handleSave = async () => {
     if (locked) return;
 
-    if (
-      !window.confirm(
-        `Submit payroll ${period}? It will be locked and payslips will be generated.`,
-      )
-    ) {
-      return;
-    }
-
     const active = employees.filter(inPeriod);
 
     if (active.length === 0) return;
@@ -2598,6 +2593,7 @@ export default function PayrollPage() {
       );
     } finally {
       setSaving(false);
+      setSubmitOpen(false);
     }
   };
   const makeSlips = (list: Employee[]) =>
@@ -3072,7 +3068,7 @@ export default function PayrollPage() {
                           saving || loading || !periodReady || rows.length === 0
                         }
                         type="button"
-                        onClick={handleSave}
+                        onClick={() => setSubmitOpen(true)}
                       >
                         {saving ? (
                           <Loader className="mr-2 h-4 w-4 animate-spin" />
@@ -3782,7 +3778,12 @@ export default function PayrollPage() {
                                     <div className="col-span-2 sm:col-span-2">
                                       {cutoff === "16-30" ? (
                                         <div>
-  <span className="mb-1 block h-4 text-xs" aria-hidden="true">&nbsp;</span>
+                                          <span
+                                            className="mb-1 block h-4 text-xs"
+                                            aria-hidden="true"
+                                          >
+                                            &nbsp;
+                                          </span>
                                           <label
                                             className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3 text-sm text-slate-700 ${
                                               locked
@@ -3809,7 +3810,9 @@ export default function PayrollPage() {
                                               <Lock className="h-3 w-3 text-slate-400" />
                                             )}
                                           </label>
-                                          <p className={`mt-1 text-xs ${hint.tone}`}>
+                                          <p
+                                            className={`mt-1 text-xs ${hint.tone}`}
+                                          >
                                             {hint.text}
                                             {canResetPerfect && (
                                               <button
@@ -4054,7 +4057,7 @@ export default function PayrollPage() {
         </div>
       ) : tab === "history" ? (
         <PayrollHistory employees={employees} employeesLoading={loading} />
-      ) : (
+      ) : tab === "contributions" ? (
         <ContributionTables
           employeeName={current ? getPayrollName(current.employee) : null}
           links={links}
@@ -4062,6 +4065,47 @@ export default function PayrollPage() {
           sssBase={current?.result.sssBase ?? 0}
           onSaveLink={saveLink}
         />
+      ) : (
+        <PayrollLogs />
+      )}
+
+      {/* ── Submit payroll confirmation ── */}
+      {submitOpen && (
+        <Modal
+          title="Submit payroll?"
+          onClose={() => {
+            if (!saving) setSubmitOpen(false);
+          }}
+        >
+          <p className="text-sm text-slate-600">
+            Submit payroll {period} · {MONTHS[month - 1]} {year}? It will be
+            locked and payslips will be generated.
+          </p>
+
+          <div className="flex justify-end gap-2">
+            <Button
+              disabled={saving}
+              type="button"
+              variant="ghost"
+              onClick={() => setSubmitOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
+              disabled={saving}
+              type="button"
+              onClick={handleSave}
+            >
+              {saving ? (
+                <Loader className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Lock className="mr-2 h-4 w-4" />
+              )}
+              {saving ? "Submitting..." : "Submit"}
+            </Button>
+          </div>
+        </Modal>
       )}
 
       {/* ── Override (reason for everyone, password for non-superadmin) ── */}
