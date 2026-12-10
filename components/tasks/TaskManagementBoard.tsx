@@ -2024,7 +2024,7 @@ export default function TaskManagementBoard({
                 );
               })}
             </div>
-            {shownSummaries.length === 0 ? (
+            {/* {shownSummaries.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-sm text-slate-500">
                 Nobody matches this filter right now.{" "}
                 <button
@@ -2085,7 +2085,7 @@ export default function TaskManagementBoard({
                   </Button>
                 )}
               </div>
-            )}
+            )} */}
           </section>
         )}
 
