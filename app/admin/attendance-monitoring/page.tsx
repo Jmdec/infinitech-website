@@ -1,17 +1,20 @@
+// File: app/admin/attendance-monitoring/page.tsx
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarRange, Clock, Loader2 } from "lucide-react";
+import { CalendarRange, Clock, Loader2, ScrollText } from "lucide-react";
 import TardinessPage from "../tardiness/page";
 import LeaveRequestsPage from "../leave-request/page";
 import { useLeaveViewMode } from "../leave-request/employee-leave-view";
+import AttendanceLogs from "@/components/admin/attendancelogs";
 
-type TabKey = "tardiness" | "leave";
+type TabKey = "tardiness" | "leave" | "logs";
 
 const TABS: { key: TabKey; label: string; icon: typeof Clock }[] = [
   { key: "tardiness", label: "Tardiness", icon: Clock },
   { key: "leave", label: "Leave Monitoring", icon: CalendarRange },
+  { key: "logs", label: "Logs", icon: ScrollText },
 ];
 
 function AttendanceMonitoring() {
@@ -33,7 +36,10 @@ function AttendanceMonitoring() {
       keys.includes("all_directory");
     const list: TabKey[] = [];
     if (has("tardiness")) list.push("tardiness");
-    if (mode === "admin") list.push("leave"); // Leave Monitoring is HR/admin only
+    if (mode === "admin") {
+      list.push("leave"); // Leave Monitoring is HR/admin only
+      list.push("logs"); // Activity logs are HR/admin only
+    }
     return list;
   }, [session, mode]);
 
@@ -44,8 +50,10 @@ function AttendanceMonitoring() {
 
   // Mount a tab the first time it is opened, then keep it mounted so its
   // filters, month and search survive switching tabs.
+  // (Logs is NOT kept mounted: it is rendered only while open so it
+  // always reloads the newest logs.)
   useEffect(() => {
-    if (active) {
+    if (active && active !== "logs") {
       setVisited((prev) =>
         prev.has(active) ? prev : new Set(prev).add(active),
       );
@@ -81,7 +89,9 @@ function AttendanceMonitoring() {
             <button
               key={key}
               role="tab"
+              id={`attendance-tab-${key}`}
               aria-selected={active === key}
+              aria-controls={`attendance-panel-${key}`}
               onClick={() =>
                 router.replace(`${pathname}?tab=${key}`, { scroll: false })
               }
@@ -104,13 +114,35 @@ function AttendanceMonitoring() {
       </div>
 
       {visited.has("tardiness") && (
-        <div hidden={active !== "tardiness"}>
+        <div
+          role="tabpanel"
+          id="attendance-panel-tardiness"
+          aria-labelledby="attendance-tab-tardiness"
+          hidden={active !== "tardiness"}
+        >
           <TardinessPage />
         </div>
       )}
       {visited.has("leave") && (
-        <div hidden={active !== "leave"}>
+        <div
+          role="tabpanel"
+          id="attendance-panel-leave"
+          aria-labelledby="attendance-tab-leave"
+          hidden={active !== "leave"}
+        >
           <LeaveRequestsPage />
+        </div>
+      )}
+
+      {/* ── Logs ── (mounted only while open, so it reloads the newest logs) */}
+      {active === "logs" && (
+        <div
+          role="tabpanel"
+          id="attendance-panel-logs"
+          aria-labelledby="attendance-tab-logs"
+          className="px-1 sm:px-2"
+        >
+          <AttendanceLogs />
         </div>
       )}
     </div>
