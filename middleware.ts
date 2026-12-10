@@ -258,6 +258,7 @@ const adminApiDirectories: Record<string, string> = {
   "contract-commissions": "contracts",
   "employee-clearance": "clearance_form",
   employees: "employee_masterfile",
+  "employee-masterfile": "employee_masterfile",
   blog: "blog",
   "leave-requests": "leave_requests",
   "leave-types": "leave_requests",
