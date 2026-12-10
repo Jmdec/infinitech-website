@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   Plus,
   Save,
+  ScrollText,
   Trash2,
 } from "lucide-react";
 
@@ -36,6 +37,7 @@ import {
   summaryParagraphs,
   type JobDescriptionDoc,
 } from "@/lib/careers/job-offer/description";
+import JobDescriptionLogs from "@/components/admin/jobdescriptionlogs";
 
 // Laravel: JobDescriptionController (via the Next proxy, superadmin only).
 // GET  JOBS_ENDPOINT        -> { data: Job[] }
@@ -61,11 +63,14 @@ type Job = {
   qualifications?: string[] | null;
 };
 
+type TabKey = "editor" | "logs";
+
 const label =
   "text-xs font-semibold uppercase text-slate-600 dark:text-slate-300";
 
 export default function JobDescriptionPage() {
   const router = useRouter();
+  const [tab, setTab] = useState<TabKey>("editor");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -203,6 +208,11 @@ export default function JobDescriptionPage() {
 
   const isIT = /^(it|information technology)$/i.test(department.trim());
 
+  const tabs: { key: TabKey; label: string; icon: typeof FileText }[] = [
+    { key: "editor", label: "Job descriptions", icon: FileText },
+    { key: "logs", label: "Logs", icon: ScrollText },
+  ];
+
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -212,26 +222,73 @@ export default function JobDescriptionPage() {
             Job Description
           </h1>
           <p className="text-sm text-muted-foreground">
-            Used as the attached Annex in the job offer. Department decides the
-            layout ({isIT ? "IT format" : "standard format"}).
+            {tab === "editor"
+              ? `Used as the attached Annex in the job offer. Department decides the layout (${isIT ? "IT format" : "standard format"}).`
+              : "Activity log of added, edited and deleted job descriptions."}
           </p>
         </div>
-        <Button
-          type="button"
-          className="bg-gradient-to-r from-blue-600 to-purple-600"
-          disabled={saving || loading}
-          onClick={save}
-        >
-          {saving ? (
-            <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Save className="mr-2 h-4 w-4" />
-          )}
-          Save
-        </Button>
+        {tab === "editor" && (
+          <Button
+            type="button"
+            className="bg-gradient-to-r from-blue-600 to-purple-600"
+            disabled={saving || loading}
+            onClick={save}
+          >
+            {saving ? (
+              <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Save className="mr-2 h-4 w-4" />
+            )}
+            Save
+          </Button>
+        )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* Tabs */}
+      <div
+        role="tablist"
+        aria-label="Job description sections"
+        className="flex flex-wrap gap-2"
+      >
+        {tabs.map(({ key, label: tabLabel, icon: Icon }) => {
+          const selected = tab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              id={`jd-tab-${key}`}
+              aria-selected={selected}
+              aria-controls={`jd-panel-${key}`}
+              onClick={() => setTab(key)}
+              className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium transition focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-300/60 ${
+                selected
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              }`}
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              {tabLabel}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── Logs ── (mounted only while open, so it reloads the newest logs) */}
+      {tab === "logs" && (
+        <div role="tabpanel" id="jd-panel-logs" aria-labelledby="jd-tab-logs">
+          <JobDescriptionLogs />
+        </div>
+      )}
+
+      {/* ── Editor ── */}
+      <div
+        role="tabpanel"
+        id="jd-panel-editor"
+        aria-labelledby="jd-tab-editor"
+        hidden={tab !== "editor"}
+        className="grid gap-4 lg:grid-cols-2"
+      >
         {/* ── editor ── */}
         <Card>
           <CardContent className="space-y-4 p-4">
