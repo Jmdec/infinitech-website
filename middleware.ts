@@ -396,6 +396,9 @@ function protectedApi(
     if (area === "leave-credit-logs") {
       return { directory: "leave_credits", action: "view" };
     }
+    if (area === "coe-request-logs") {
+      return { directory: "clearance_form", action: "edit" };
+    }
     if (area === "settings") {
       return { action: "view", superadminOnly: true };
     }
