@@ -19,6 +19,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  ScrollText,
   RefreshCw,
   Trash2,
   UsersRound,
@@ -35,6 +36,7 @@ import {
   ApplicantActionsMenu,
   type ApplicantAction,
 } from "./CareerApplicantActions";
+import CareerLogs from "@/components/admin/careerlogs";
 
 type JobListing = {
   id: number;
@@ -79,7 +81,7 @@ type ApiResult = {
   notifications_pending?: boolean;
 };
 
-type TabKey = "postings" | "applicants";
+type TabKey = "postings" | "applicants" | "logs";
 type ApplicationStatus =
   | "new"
   | "reviewing"
@@ -326,6 +328,7 @@ export default function CareersAdminPage() {
   const tabRefs = useRef<Record<TabKey, HTMLButtonElement | null>>({
     postings: null,
     applicants: null,
+    logs: null,
   });
 
   const setField = <K extends keyof ListingForm>(
@@ -710,11 +713,14 @@ export default function CareersAdminPage() {
   };
 
   // Live subtitle in the banner; follows the active tab.
-  const subtitle = loading
-    ? "Loading…"
-    : activeTab === "postings"
-      ? `${jobs.length} job posting${jobs.length === 1 ? "" : "s"} · ${activeJobCount} active`
-      : `${visibleApplications.length} applicant${visibleApplications.length === 1 ? "" : "s"}${activePosition !== "All" ? ` for ${activePosition}` : ""} · ${pendingEmailCount} pending admin notification${pendingEmailCount === 1 ? "" : "s"}`;
+  const subtitle =
+    activeTab === "logs"
+      ? "Activity log of job postings and applicants"
+      : loading
+        ? "Loading…"
+        : activeTab === "postings"
+          ? `${jobs.length} job posting${jobs.length === 1 ? "" : "s"} · ${activeJobCount} active`
+          : `${visibleApplications.length} applicant${visibleApplications.length === 1 ? "" : "s"}${activePosition !== "All" ? ` for ${activePosition}` : ""} · ${pendingEmailCount} pending admin notification${pendingEmailCount === 1 ? "" : "s"}`;
 
   const startNewListing = () => {
     setActiveTab("postings");
@@ -727,6 +733,7 @@ export default function CareersAdminPage() {
   const tabs: { key: TabKey; label: string }[] = [
     { key: "postings", label: "Job postings" },
     { key: "applicants", label: "Applicants" },
+    { key: "logs", label: "Logs" },
   ];
 
   // Arrow keys, Home and End move between tabs, as in a standard tab list.
@@ -796,8 +803,10 @@ export default function CareersAdminPage() {
             <span className="grid h-16 w-16 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/20">
               {activeTab === "postings" ? (
                 <BriefcaseBusiness size={28} aria-hidden="true" />
-              ) : (
+              ) : activeTab === "applicants" ? (
                 <UsersRound size={28} aria-hidden="true" />
+              ) : (
+                <ScrollText size={28} aria-hidden="true" />
               )}
             </span>
             <div>
@@ -1672,6 +1681,17 @@ export default function CareersAdminPage() {
               </>
             )}
           </section>
+        </div>
+
+        {/* Logs */}
+        <div
+          role="tabpanel"
+          id="careers-panel-logs"
+          aria-labelledby="careers-tab-logs"
+          hidden={activeTab !== "logs"}
+        >
+          {/* Mounted only while open, so it reloads the newest logs every time. */}
+          {activeTab === "logs" && <CareerLogs />}
         </div>
       </div>
       <Dialog
