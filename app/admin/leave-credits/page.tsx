@@ -1,6 +1,7 @@
 "use client";
 
-// Leave Credits / Conversion (HR). Place at app/admin/leave-credits/page.tsx
+// Leave Credits / Conversion (HR). Place at app/admin/leave-credits/page.tsx,
+// with leave-credit-logs-panel.tsx in the same folder.
 //
 // Policy (from the leave credits sheet):
 //  - Credits are granted after 1 year from regularization, 5 per year.
@@ -10,6 +11,7 @@
 // API:
 //   GET  /api/admin/leave-credits?year=2026   -> { data: CreditRow[], year, credits_per_year }
 //   POST /api/admin/leave-credits/convert     -> { employee_id, year, converted } -> { data: CreditRow }
+//   GET  /api/admin/leave-credit-logs         -> { data: LeaveCreditLogEntry[], meta }
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
@@ -18,6 +20,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  History,
   Loader2,
   Plane,
   Search,
@@ -34,6 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import LeaveCreditLogsPanel from "./leave-credit-logs-panel";
 
 /* ============================================================================
  * TYPES & HELPERS
@@ -76,6 +80,7 @@ type CreditRow = {
 };
 
 type Status = "Eligible" | "Fully used" | "Converted" | "Not yet eligible";
+type ViewMode = "credits" | "logs";
 
 const STATUSES: Status[] = [
   "Eligible",
@@ -120,6 +125,13 @@ const POLICY: React.ReactNode[] = [
 
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-cyan-600";
+
+const TAB_STYLE: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  whiteSpace: "nowrap",
+};
 
 const peso = new Intl.NumberFormat("en-PH", {
   style: "currency",
@@ -232,6 +244,12 @@ export default function LeaveCreditsPage() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [converting, setConverting] = useState(false);
+  const [view, setView] = useState<ViewMode>("credits");
+  // Employee whose history is shown when jumping to the Log view.
+  const [logEmployee, setLogEmployee] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -327,6 +345,14 @@ export default function LeaveCreditsPage() {
     }
   };
 
+  // Jump to the Log view showing only this employee's history.
+  const openHistory = () => {
+    if (!selected) return;
+    setLogEmployee({ id: selected.id, name: selected.employee_name });
+    setSelectedId(null);
+    setView("logs");
+  };
+
   const slots = selected
     ? Array.from(
         { length: Math.max(creditsPerYear, selected.leaves.length) },
@@ -396,245 +422,296 @@ export default function LeaveCreditsPage() {
       <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {/* Toolbar */}
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:p-5 md:flex-row md:items-center">
-          <div className="flex shrink-0 items-center gap-1.5 self-start">
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Previous year"
-              onClick={() => setYear((y) => y - 1)}
-            >
-              <ChevronLeft />
-            </Button>
-            <span className="min-w-16 text-center text-lg font-semibold tabular-nums text-slate-900">
-              {year}
-            </span>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Next year"
-              onClick={() => setYear((y) => y + 1)}
-            >
-              <ChevronRight />
-            </Button>
+          <div
+            role="tablist"
+            aria-label="Leave credits view"
+            className="inline-flex shrink-0 self-start rounded-lg bg-slate-50 p-1"
+            style={{ display: "inline-flex", gap: 4 }}
+          >
+            {(
+              [
+                ["credits", "Credits", Plane],
+                ["logs", "Log", History],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                role="tab"
+                aria-selected={view === key}
+                onClick={() => {
+                  setView(key);
+                  // Clicking the Log tab directly shows everyone's history.
+                  setLogEmployee(null);
+                }}
+                style={TAB_STYLE}
+                className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${view === key ? "bg-white text-cyan-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              >
+                <Icon className="h-4 w-4" /> {label}
+              </button>
+            ))}
           </div>
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search by name, ID, position or department"
-              aria-label="Search leave credits"
-              className="pl-9"
-            />
-          </div>
-          <div className="md:w-48">
-            <select
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className={selectClass}
-            >
-              <option value="All">All statuses</option>
-              {STATUSES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </div>
+
+          {view === "credits" && (
+            <>
+              <div className="flex shrink-0 items-center gap-1.5 self-start">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Previous year"
+                  onClick={() => setYear((y) => y - 1)}
+                >
+                  <ChevronLeft />
+                </Button>
+                <span className="min-w-16 text-center text-lg font-semibold tabular-nums text-slate-900">
+                  {year}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Next year"
+                  onClick={() => setYear((y) => y + 1)}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <Input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search by name, ID, position or department"
+                  aria-label="Search leave credits"
+                  className="pl-9"
+                />
+              </div>
+              <div className="md:w-48">
+                <select
+                  aria-label="Filter by status"
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  className={selectClass}
+                >
+                  <option value="All">All statuses</option>
+                  {STATUSES.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-          <h2 className="font-semibold text-slate-900">
-            Leave credits / conversion for {year}{" "}
-            <span className="font-normal text-slate-500">
-              ({filtered.length})
-            </span>
-          </h2>
-          <p className="hidden text-xs text-slate-500 sm:block">
-            Used credits come from leaves marked &ldquo;Approved (Leave
-            Credits)&rdquo;.
-          </p>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading leave credits
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="px-4 py-14 text-center">
-            <p className="font-medium text-slate-900">No employees match</p>
-            <p className="mt-1 text-sm text-slate-500">
-              Only active, regularized employees are listed.
-            </p>
-          </div>
+        {view === "logs" ? (
+          /* ───────── LOG ───────── */
+          <LeaveCreditLogsPanel
+            employee={logEmployee}
+            onClearEmployee={() => setLogEmployee(null)}
+          />
         ) : (
+          /* ───────── CREDITS ───────── */
           <>
-            {/* Desktop table */}
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[1000px] text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">Employee</th>
-                    <th className="px-3 py-2.5 font-medium">Date hired</th>
-                    <th className="px-3 py-2.5 font-medium">Regularization</th>
-                    <th className="px-3 py-2.5 text-right font-medium">
-                      Daily rate
-                    </th>
-                    <th className="px-3 py-2.5 font-medium">Leave credits</th>
-                    <th className="px-3 py-2.5 text-right font-medium">
-                      Unused
-                    </th>
-                    <th className="px-3 py-2.5 text-right font-medium">
-                      Total credited
-                    </th>
-                    <th className="px-3 py-2.5 font-medium">Status</th>
-                    <th className="w-[84px] px-4 py-2.5">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filtered.map((r) => {
-                    const status = statusOf(r);
-                    return (
-                      <tr
-                        key={r.id}
-                        className="align-middle text-slate-700 hover:bg-slate-50/60"
-                      >
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-3">
-                            <Avatar name={r.employee_name} />
-                            <div className="min-w-0">
-                              <p className="truncate font-medium text-slate-900">
-                                {r.employee_name}
-                              </p>
-                              <p className="truncate text-xs text-slate-500">
-                                {r.employee_number}, {r.position}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3">
-                          {shortDate(r.date_hired)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3">
-                          {shortDate(r.regularization_date)}
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums">
-                          {r.daily_rate ? peso.format(r.daily_rate) : "—"}
-                        </td>
-                        <td className="px-3 py-3">
-                          {r.eligible ? (
-                            <>
-                              <p className="whitespace-nowrap tabular-nums">
-                                {num(r.used)} of {num(r.credits)} used
-                              </p>
-                              <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  className="h-full rounded-full bg-cyan-600"
-                                  style={{
-                                    width: `${Math.min(100, (r.used / r.credits) * 100)}%`,
-                                  }}
-                                />
-                              </div>
-                            </>
-                          ) : (
-                            <p className="whitespace-nowrap text-xs text-slate-400">
-                              Eligible on {shortDate(r.eligible_on)}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-3 py-3 text-right tabular-nums">
-                          {r.eligible ? num(r.remaining) : "—"}
-                        </td>
-                        <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-900">
-                          {r.eligible ? peso.format(amountOf(r)) : "—"}
-                        </td>
-                        <td className="px-3 py-3">
-                          <StatusBadge status={status} />
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setSelectedId(r.id)}
-                          >
-                            Details
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-emerald-100 text-emerald-950">
-                    <td className="px-4 py-2.5 font-semibold" colSpan={4}>
-                      Total
-                    </td>
-                    <td className="px-3 py-2.5 font-semibold tabular-nums">
-                      {num(totals.used)} of {num(totals.credits)} used
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                      {num(totals.remaining)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                      {peso.format(totals.amount)}
-                    </td>
-                    <td colSpan={2} />
-                  </tr>
-                </tfoot>
-              </table>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+              <h2 className="font-semibold text-slate-900">
+                Leave credits / conversion for {year}{" "}
+                <span className="font-normal text-slate-500">
+                  ({filtered.length})
+                </span>
+              </h2>
+              <p className="hidden text-xs text-slate-500 sm:block">
+                Used credits come from leaves marked &ldquo;Approved (Leave
+                Credits)&rdquo;.
+              </p>
             </div>
 
-            {/* Mobile cards */}
-            <ul className="divide-y divide-slate-100 md:hidden">
-              {filtered.map((r) => (
-                <li key={r.id}>
-                  <button
-                    onClick={() => setSelectedId(r.id)}
-                    className="flex w-full items-start gap-3 p-4 text-left hover:bg-slate-50"
-                  >
-                    <Avatar name={r.employee_name} />
-                    <span className="min-w-0 flex-1 space-y-1">
-                      <span className="block truncate font-medium text-slate-900">
-                        {r.employee_name}
-                      </span>
-                      <span className="block text-xs text-slate-500">
-                        {r.employee_number}, {r.position}
-                      </span>
-                      <span className="block pt-0.5">
-                        <StatusBadge status={statusOf(r)} />
-                      </span>
-                      <span className="block text-xs text-slate-500">
-                        {r.eligible
-                          ? `${num(r.used)} of ${num(r.credits)} used, ${peso.format(amountOf(r))}`
-                          : `Eligible on ${shortDate(r.eligible_on)}`}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-              <li className="bg-emerald-100 px-4 py-3 text-sm font-semibold text-emerald-950">
-                Total: {peso.format(totals.amount)}
-              </li>
-            </ul>
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading leave
+                credits
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="px-4 py-14 text-center">
+                <p className="font-medium text-slate-900">No employees match</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Only active, regularized employees are listed.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Desktop table */}
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full min-w-[1000px] text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">Employee</th>
+                        <th className="px-3 py-2.5 font-medium">Date hired</th>
+                        <th className="px-3 py-2.5 font-medium">
+                          Regularization
+                        </th>
+                        <th className="px-3 py-2.5 text-right font-medium">
+                          Daily rate
+                        </th>
+                        <th className="px-3 py-2.5 font-medium">
+                          Leave credits
+                        </th>
+                        <th className="px-3 py-2.5 text-right font-medium">
+                          Unused
+                        </th>
+                        <th className="px-3 py-2.5 text-right font-medium">
+                          Total credited
+                        </th>
+                        <th className="px-3 py-2.5 font-medium">Status</th>
+                        <th className="w-[84px] px-4 py-2.5">
+                          <span className="sr-only">Actions</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filtered.map((r) => {
+                        const status = statusOf(r);
+                        return (
+                          <tr
+                            key={r.id}
+                            className="align-middle text-slate-700 hover:bg-slate-50/60"
+                          >
+                            <td className="px-4 py-3">
+                              <div className="flex items-center gap-3">
+                                <Avatar name={r.employee_name} />
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium text-slate-900">
+                                    {r.employee_name}
+                                  </p>
+                                  <p className="truncate text-xs text-slate-500">
+                                    {r.employee_number}, {r.position}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3">
+                              {shortDate(r.date_hired)}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3">
+                              {shortDate(r.regularization_date)}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums">
+                              {r.daily_rate ? peso.format(r.daily_rate) : "—"}
+                            </td>
+                            <td className="px-3 py-3">
+                              {r.eligible ? (
+                                <>
+                                  <p className="whitespace-nowrap tabular-nums">
+                                    {num(r.used)} of {num(r.credits)} used
+                                  </p>
+                                  <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-slate-100">
+                                    <div
+                                      className="h-full rounded-full bg-cyan-600"
+                                      style={{
+                                        width: `${Math.min(100, (r.used / r.credits) * 100)}%`,
+                                      }}
+                                    />
+                                  </div>
+                                </>
+                              ) : (
+                                <p className="whitespace-nowrap text-xs text-slate-400">
+                                  Eligible on {shortDate(r.eligible_on)}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 text-right tabular-nums">
+                              {r.eligible ? num(r.remaining) : "—"}
+                            </td>
+                            <td className="px-3 py-3 text-right font-medium tabular-nums text-slate-900">
+                              {r.eligible ? peso.format(amountOf(r)) : "—"}
+                            </td>
+                            <td className="px-3 py-3">
+                              <StatusBadge status={status} />
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setSelectedId(r.id)}
+                              >
+                                Details
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-emerald-100 text-emerald-950">
+                        <td className="px-4 py-2.5 font-semibold" colSpan={4}>
+                          Total
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold tabular-nums">
+                          {num(totals.used)} of {num(totals.credits)} used
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+                          {num(totals.remaining)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+                          {peso.format(totals.amount)}
+                        </td>
+                        <td colSpan={2} />
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* Mobile cards */}
+                <ul className="divide-y divide-slate-100 md:hidden">
+                  {filtered.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        onClick={() => setSelectedId(r.id)}
+                        className="flex w-full items-start gap-3 p-4 text-left hover:bg-slate-50"
+                      >
+                        <Avatar name={r.employee_name} />
+                        <span className="min-w-0 flex-1 space-y-1">
+                          <span className="block truncate font-medium text-slate-900">
+                            {r.employee_name}
+                          </span>
+                          <span className="block text-xs text-slate-500">
+                            {r.employee_number}, {r.position}
+                          </span>
+                          <span className="block pt-0.5">
+                            <StatusBadge status={statusOf(r)} />
+                          </span>
+                          <span className="block text-xs text-slate-500">
+                            {r.eligible
+                              ? `${num(r.used)} of ${num(r.credits)} used, ${peso.format(amountOf(r))}`
+                              : `Eligible on ${shortDate(r.eligible_on)}`}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                  <li className="bg-emerald-100 px-4 py-3 text-sm font-semibold text-emerald-950">
+                    Total: {peso.format(totals.amount)}
+                  </li>
+                </ul>
+              </>
+            )}
           </>
         )}
       </Card>
 
       {/* Policy */}
-      <Card className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="mb-3 font-semibold text-slate-900">
-          Leave credits policy
-        </h2>
-        <ul className="space-y-2 text-sm text-slate-700">
-          {POLICY.map((item, index) => (
-            <li key={index} className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <span>{item}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      {view === "credits" && (
+        <Card className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 font-semibold text-slate-900">
+            Leave credits policy
+          </h2>
+          <ul className="space-y-2 text-sm text-slate-700">
+            {POLICY.map((item, index) => (
+              <li key={index} className="flex items-start gap-2.5">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {/* Details */}
       <Dialog
@@ -780,6 +857,13 @@ export default function LeaveCreditsPage() {
               )}
 
               <DialogFooter>
+                <Button
+                  variant="outline"
+                  onClick={openHistory}
+                  className="sm:mr-auto"
+                >
+                  <History className="h-4 w-4" /> History
+                </Button>
                 <Button variant="outline" onClick={() => setSelectedId(null)}>
                   Close
                 </Button>

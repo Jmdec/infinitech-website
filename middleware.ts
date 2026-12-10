@@ -393,6 +393,9 @@ function protectedApi(
     if (area === "evaluation-logs") {
       return { directory: "evaluations", action: "edit" };
     }
+    if (area === "leave-credit-logs") {
+      return { directory: "leave_credits", action: "view" };
+    }
     if (area === "settings") {
       return { action: "view", superadminOnly: true };
     }
