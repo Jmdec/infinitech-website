@@ -1,4 +1,4 @@
-// middleware.ts
+// File: middleware.ts
 import { NextRequest, NextResponse } from "next/server";
 
 const laravelUrl = process.env.LARAVEL_API_URL || "http://localhost:8000";
@@ -283,6 +283,7 @@ const adminApiDirectories: Record<string, string> = {
   // "task-management" is handled separately in protectedApi (position-based).
   // "roadmap" is handled separately in protectedApi (superadmin only).
   // "calendar-events" is handled separately in protectedApi (superadmin only).
+  // "attendance-logs" is handled separately in protectedApi (HR/admin only).
 };
 
 const directApiDirectories: Record<string, string> = {
@@ -381,6 +382,13 @@ function protectedApi(
     // Job descriptions (job offer Annex): superadmin only.
     if (area === "job-descriptions") {
       return { action: "view", superadminOnly: true };
+    }
+    // Attendance Monitoring "Logs" tab (/api/admin/attendance-logs):
+    // HR/admin only. Same level as managing leave: EDIT on leave_requests
+    // (or all_directory), matching the Leave Monitoring tab. Read-only
+    // endpoint, but the log shows leave activity, so view is not enough.
+    if (area === "attendance-logs") {
+      return { directory: "leave_requests", action: "edit" };
     }
     if (area === "settings") {
       return { action: "view", superadminOnly: true };
@@ -645,9 +653,11 @@ function protectedPage(path: string): AccessPolicy | null {
   if (area === "leave-request" || area === "for-approval") {
     return { directory: "leave_requests", action: "edit" };
   }
-  // Attendance Monitoring (tabs: Tardiness + Leave Monitoring).
+  // Attendance Monitoring (tabs: Tardiness + Leave Monitoring + Logs).
   // Passes with the "tardiness" permission, or (via alsoDirectory) with
-  // "leave_requests". Which tabs show is decided inside the page.
+  // "leave_requests". Which tabs show is decided inside the page; the Logs
+  // tab is HR/admin only and its API (/api/admin/attendance-logs) is
+  // checked separately in protectedApi.
   if (area === "attendance-monitoring") {
     return {
       directory: "tardiness",
