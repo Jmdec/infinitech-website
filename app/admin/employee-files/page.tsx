@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import EmployeeLogs from "@/components/admin/employee-file-logs";
 import {
   authHeaders,
   uploadEmployeeFile,
@@ -56,6 +57,14 @@ type QueueItem = {
   progress: number;
   error?: string;
 };
+
+// Action filter of the Logs tab.
+const FILE_LOG_ACTIONS = [
+  { value: "all", label: "All actions" },
+  { value: "upload", label: "Uploaded" },
+  { value: "download", label: "Downloaded" },
+  { value: "delete", label: "Deleted" },
+];
 
 const fullName = (e: MasterEmployee) =>
   [e.first_name, e.middle_name, e.last_name, e.suffix]
@@ -89,6 +98,9 @@ const fmtSize = (b: number) => {
 export default function EmployeeFilesPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // top tabs: the files page or the audit logs
+  const [tab, setTab] = useState<"files" | "logs">("files");
 
   const [employees, setEmployees] = useState<MasterEmployee[]>([]);
   const [files, setFiles] = useState<EmployeeFileRecord[]>([]);
@@ -311,347 +323,381 @@ export default function EmployeeFilesPage() {
         </div>
       </div>
 
-      <div className="space-y-5 py-5 sm:py-8">
-        {/* Upload form */}
-        <Card className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <CardContent className="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">
-            {/* Employee (from masterfile) */}
-            <div className="relative">
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                Employee *
-              </label>
-              <Input
-                disabled={busy}
-                placeholder="Search by name or ID number"
-                value={
-                  selected
-                    ? `${selected.id_number} — ${fullName(selected)}`
-                    : empQuery
-                }
-                onChange={(e) => {
-                  setSelected(null);
-                  setEmpQuery(e.target.value);
-                  setPickerOpen(true);
-                }}
-                onFocus={() => setPickerOpen(true)}
-                onBlur={() => setTimeout(() => setPickerOpen(false), 150)}
-              />
-              {pickerOpen && !selected && (
-                <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-xl">
-                  {matches.length === 0 ? (
-                    <li className="px-3 py-2 text-sm text-slate-500">
-                      No employees found.
-                    </li>
-                  ) : (
-                    matches.map((e) => {
-                      const active = isActive(e);
-                      return (
-                        <li
-                          key={e.id}
-                          className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-blue-50"
-                          onMouseDown={() => {
-                            setSelected(e);
-                            setEmpQuery("");
-                            setPickerOpen(false);
-                          }}
-                        >
-                          <span className="truncate">
-                            <span className="font-mono text-xs text-slate-500">
-                              {e.id_number}
-                            </span>{" "}
-                            <span
-                              className={
-                                active
-                                  ? "font-medium text-slate-900"
-                                  : "text-slate-500"
-                              }
-                            >
-                              {fullName(e)}
-                            </span>
-                          </span>
-                          {!active && (
-                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium capitalize text-slate-500">
-                              {String(e.status || "inactive").toLowerCase()}
-                            </span>
-                          )}
-                        </li>
-                      );
-                    })
-                  )}
-                </ul>
-              )}
-            </div>
+      {/* ── Tabs ── */}
+      <div className="border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
+        <div className="flex gap-1">
+          {(
+            [
+              ["files", "Files"],
+              ["logs", "Logs"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              className={`-mb-px border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                tab === key
+                  ? "border-blue-600 text-blue-600"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+              type="button"
+              onClick={() => setTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-            {/* Employee name (auto) */}
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">
-                Employee name
-              </label>
-              <Input
-                readOnly
-                className="bg-slate-50"
-                placeholder="Filled in from the masterfile"
-                value={selected ? fullName(selected) : ""}
-              />
-            </div>
+      {tab === "logs" ? (
+        <EmployeeLogs
+          actions={FILE_LOG_ACTIONS}
+          endpoint="/api/admin/employee-files/logs"
+        />
+      ) : (
+        <div className="space-y-5 py-5 sm:py-8">
+          {/* Upload form */}
+          <Card className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <CardContent className="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">
+              {/* Employee (from masterfile) */}
+              <div className="relative">
+                <label className="mb-1 block text-xs font-medium text-slate-600">
+                  Employee *
+                </label>
+                <Input
+                  disabled={busy}
+                  placeholder="Search by name or ID number"
+                  value={
+                    selected
+                      ? `${selected.id_number} — ${fullName(selected)}`
+                      : empQuery
+                  }
+                  onChange={(e) => {
+                    setSelected(null);
+                    setEmpQuery(e.target.value);
+                    setPickerOpen(true);
+                  }}
+                  onFocus={() => setPickerOpen(true)}
+                  onBlur={() => setTimeout(() => setPickerOpen(false), 150)}
+                />
+                {pickerOpen && !selected && (
+                  <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-xl">
+                    {matches.length === 0 ? (
+                      <li className="px-3 py-2 text-sm text-slate-500">
+                        No employees found.
+                      </li>
+                    ) : (
+                      matches.map((e) => {
+                        const active = isActive(e);
+                        return (
+                          <li
+                            key={e.id}
+                            className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm hover:bg-blue-50"
+                            onMouseDown={() => {
+                              setSelected(e);
+                              setEmpQuery("");
+                              setPickerOpen(false);
+                            }}
+                          >
+                            <span className="truncate">
+                              <span className="font-mono text-xs text-slate-500">
+                                {e.id_number}
+                              </span>{" "}
+                              <span
+                                className={
+                                  active
+                                    ? "font-medium text-slate-900"
+                                    : "text-slate-500"
+                                }
+                              >
+                                {fullName(e)}
+                              </span>
+                            </span>
+                            {!active && (
+                              <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium capitalize text-slate-500">
+                                {String(e.status || "inactive").toLowerCase()}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })
+                    )}
+                  </ul>
+                )}
+              </div>
 
-            {/* Files queue */}
-            <div className="space-y-3 sm:col-span-2">
+              {/* Employee name (auto) */}
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">
-                  Files * (any type, any size, select as many as you want)
+                  Employee name
                 </label>
-                <input
-                  ref={fileInputRef}
-                  disabled={busy}
-                  type="file"
-                  multiple
-                  className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-blue-700 hover:file:bg-blue-100"
-                  onChange={(e) => addFiles(e.target.files)}
-                />
-              </div>
-
-              {queue.length > 0 && (
-                <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-                  {queue.map((i) => (
-                    <li key={i.key} className="space-y-1.5 p-3">
-                      <div className="flex items-center gap-2">
-                        <Input
-                          value={i.name}
-                          disabled={busy}
-                          maxLength={255}
-                          onChange={(e) =>
-                            patchItem(i.key, { name: e.target.value })
-                          }
-                          className="h-8 flex-1"
-                          aria-label="File name"
-                        />
-                        <span className="hidden shrink-0 text-xs text-slate-500 sm:inline">
-                          {fmtSize(i.file.size)}
-                        </span>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          disabled={busy}
-                          aria-label="Remove"
-                          className="h-8 w-8 shrink-0"
-                          onClick={() =>
-                            setQueue((q) => q.filter((x) => x.key !== i.key))
-                          }
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-                      <p className="truncate text-xs text-slate-500">
-                        {i.file.name}
-                      </p>
-                      {i.state === "uploading" && (
-                        <div className="h-1.5 rounded bg-slate-200">
-                          <div
-                            className="h-1.5 rounded bg-blue-600 transition-all"
-                            style={{ width: `${i.progress}%` }}
-                          />
-                        </div>
-                      )}
-                      {i.state === "error" && (
-                        <p className="text-xs text-red-600">{i.error}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <Button
-                className="bg-gradient-to-r from-blue-600 to-purple-600 text-white"
-                disabled={busy || queue.length === 0}
-                onClick={submit}
-              >
-                {busy ? (
-                  <Loader className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Upload className="mr-2 h-4 w-4" />
-                )}
-                {busy
-                  ? "Uploading…"
-                  : queue.length > 0
-                    ? `Upload ${queue.length} file${queue.length === 1 ? "" : "s"}`
-                    : "Upload files"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Sidebar + list */}
-        <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-          {/* Employee filter sidebar */}
-          <Card className="h-fit overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 p-3">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Filter by employee
-              </p>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <Input
-                  className="pl-9"
-                  placeholder="Search name"
-                  value={sideQuery}
-                  onChange={(e) => setSideQuery(e.target.value)}
+                  readOnly
+                  className="bg-slate-50"
+                  placeholder="Filled in from the masterfile"
+                  value={selected ? fullName(selected) : ""}
                 />
               </div>
-            </div>
-            <ul className="max-h-64 overflow-y-auto p-2 lg:max-h-[28rem]">
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setEmpFilter(null)}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                    empFilter === null
-                      ? "bg-blue-50 font-semibold text-blue-700"
-                      : "text-slate-700 hover:bg-slate-50"
-                  }`}
+
+              {/* Files queue */}
+              <div className="space-y-3 sm:col-span-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Files * (any type, any size, select as many as you want)
+                  </label>
+                  <input
+                    ref={fileInputRef}
+                    disabled={busy}
+                    type="file"
+                    multiple
+                    className="block w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-blue-700 hover:file:bg-blue-100"
+                    onChange={(e) => addFiles(e.target.files)}
+                  />
+                </div>
+
+                {queue.length > 0 && (
+                  <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                    {queue.map((i) => (
+                      <li key={i.key} className="space-y-1.5 p-3">
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={i.name}
+                            disabled={busy}
+                            maxLength={255}
+                            onChange={(e) =>
+                              patchItem(i.key, { name: e.target.value })
+                            }
+                            className="h-8 flex-1"
+                            aria-label="File name"
+                          />
+                          <span className="hidden shrink-0 text-xs text-slate-500 sm:inline">
+                            {fmtSize(i.file.size)}
+                          </span>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            disabled={busy}
+                            aria-label="Remove"
+                            className="h-8 w-8 shrink-0"
+                            onClick={() =>
+                              setQueue((q) => q.filter((x) => x.key !== i.key))
+                            }
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        <p className="truncate text-xs text-slate-500">
+                          {i.file.name}
+                        </p>
+                        {i.state === "uploading" && (
+                          <div className="h-1.5 rounded bg-slate-200">
+                            <div
+                              className="h-1.5 rounded bg-blue-600 transition-all"
+                              style={{ width: `${i.progress}%` }}
+                            />
+                          </div>
+                        )}
+                        {i.state === "error" && (
+                          <p className="text-xs text-red-600">{i.error}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <Button
+                  className="bg-gradient-to-r from-blue-600 to-purple-600 text-white"
+                  disabled={busy || queue.length === 0}
+                  onClick={submit}
                 >
-                  <span>All Files</span>
-                  <span className="text-xs text-slate-500">{files.length}</span>
-                </button>
-              </li>
-              {sideGroups.map((g) => (
-                <li key={g.id}>
+                  {busy ? (
+                    <Loader className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="mr-2 h-4 w-4" />
+                  )}
+                  {busy
+                    ? "Uploading…"
+                    : queue.length > 0
+                      ? `Upload ${queue.length} file${queue.length === 1 ? "" : "s"}`
+                      : "Upload files"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Sidebar + list */}
+          <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
+            {/* Employee filter sidebar */}
+            <Card className="h-fit overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-100 p-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Filter by employee
+                </p>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    className="pl-9"
+                    placeholder="Search name"
+                    value={sideQuery}
+                    onChange={(e) => setSideQuery(e.target.value)}
+                  />
+                </div>
+              </div>
+              <ul className="max-h-64 overflow-y-auto p-2 lg:max-h-[28rem]">
+                <li>
                   <button
                     type="button"
-                    onClick={() => setEmpFilter(g.id)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm ${
-                      empFilter === g.id
+                    onClick={() => setEmpFilter(null)}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
+                      empFilter === null
                         ? "bg-blue-50 font-semibold text-blue-700"
                         : "text-slate-700 hover:bg-slate-50"
                     }`}
                   >
-                    <span className="truncate">{g.name}</span>
-                    <span className="shrink-0 text-xs text-slate-500">
-                      {g.count}
+                    <span>All Files</span>
+                    <span className="text-xs text-slate-500">
+                      {files.length}
                     </span>
                   </button>
                 </li>
-              ))}
-              {sideGroups.length === 0 && (
-                <li className="px-3 py-2 text-sm text-slate-500">
-                  No employees found.
-                </li>
-              )}
-            </ul>
-          </Card>
+                {sideGroups.map((g) => (
+                  <li key={g.id}>
+                    <button
+                      type="button"
+                      onClick={() => setEmpFilter(g.id)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm ${
+                        empFilter === g.id
+                          ? "bg-blue-50 font-semibold text-blue-700"
+                          : "text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className="truncate">{g.name}</span>
+                      <span className="shrink-0 text-xs text-slate-500">
+                        {g.count}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {sideGroups.length === 0 && (
+                  <li className="px-3 py-2 text-sm text-slate-500">
+                    No employees found.
+                  </li>
+                )}
+              </ul>
+            </Card>
 
-          {/* List */}
-          <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="border-b border-slate-100 p-4">
-              <div className="relative max-w-sm">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <Input
-                  className="pl-9"
-                  placeholder="Search file or employee"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                />
+            {/* List */}
+            <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-100 p-4">
+                <div className="relative max-w-sm">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    className="pl-9"
+                    placeholder="Search file or employee"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  />
+                </div>
               </div>
-            </div>
-            <CardContent className="p-0">
-              <div className="w-full overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="bg-slate-50/80">
-                      <TableHead className="px-4">Employee name</TableHead>
-                      <TableHead>File name</TableHead>
-                      <TableHead className="hidden md:table-cell">
-                        Size
-                      </TableHead>
-                      <TableHead className="hidden lg:table-cell">
-                        Uploaded
-                      </TableHead>
-                      <TableHead className="text-center">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {loading ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={5}
-                          className="h-32 text-center text-sm text-slate-500"
-                        >
-                          Loading…
-                        </TableCell>
+              <CardContent className="p-0">
+                <div className="w-full overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-slate-50/80">
+                        <TableHead className="px-4">Employee name</TableHead>
+                        <TableHead>File name</TableHead>
+                        <TableHead className="hidden md:table-cell">
+                          Size
+                        </TableHead>
+                        <TableHead className="hidden lg:table-cell">
+                          Uploaded
+                        </TableHead>
+                        <TableHead className="text-center">Actions</TableHead>
                       </TableRow>
-                    ) : visibleFiles.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={5}
-                          className="h-32 text-center text-sm text-slate-500"
-                        >
-                          No files yet.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      visibleFiles.map((f) => (
-                        <TableRow key={f.id}>
-                          <TableCell className="px-4 text-sm font-medium text-slate-900">
-                            {f.employee_name}
-                          </TableCell>
-
-                          <TableCell className="min-w-[220px]">
-                            <p className="max-w-[420px] break-words text-sm font-semibold text-slate-900">
-                              {f.file_name}
-                            </p>
-                            <p className="max-w-[420px] break-all text-xs text-slate-500">
-                              {f.original_name}
-                            </p>
-                          </TableCell>
-
-                          <TableCell className="hidden whitespace-nowrap text-sm text-slate-600 md:table-cell">
-                            {fmtSize(f.size)}
-                          </TableCell>
-
-                          <TableCell className="hidden whitespace-nowrap text-sm text-slate-500 lg:table-cell">
-                            {new Date(f.created_at).toLocaleDateString(
-                              "en-US",
-                              {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
-                              },
-                            )}
-                          </TableCell>
-
-                          <TableCell>
-                            <div className="flex items-center justify-center gap-1.5">
-                              <Button
-                                aria-label="Download"
-                                size="icon"
-                                variant="outline"
-                                className="h-9 w-9"
-                                onClick={() => download(f)}
-                              >
-                                <Download className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                aria-label="Delete"
-                                size="icon"
-                                variant="outline"
-                                className="h-9 w-9 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                                onClick={() => setToDelete(f)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
+                    </TableHeader>
+                    <TableBody>
+                      {loading ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={5}
+                            className="h-32 text-center text-sm text-slate-500"
+                          >
+                            Loading…
                           </TableCell>
                         </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </CardContent>
-          </Card>
+                      ) : visibleFiles.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={5}
+                            className="h-32 text-center text-sm text-slate-500"
+                          >
+                            No files yet.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        visibleFiles.map((f) => (
+                          <TableRow key={f.id}>
+                            <TableCell className="px-4 text-sm font-medium text-slate-900">
+                              {f.employee_name}
+                            </TableCell>
+
+                            <TableCell className="min-w-[220px]">
+                              <p className="max-w-[420px] break-words text-sm font-semibold text-slate-900">
+                                {f.file_name}
+                              </p>
+                              <p className="max-w-[420px] break-all text-xs text-slate-500">
+                                {f.original_name}
+                              </p>
+                            </TableCell>
+
+                            <TableCell className="hidden whitespace-nowrap text-sm text-slate-600 md:table-cell">
+                              {fmtSize(f.size)}
+                            </TableCell>
+
+                            <TableCell className="hidden whitespace-nowrap text-sm text-slate-500 lg:table-cell">
+                              {new Date(f.created_at).toLocaleDateString(
+                                "en-US",
+                                {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                },
+                              )}
+                            </TableCell>
+
+                            <TableCell>
+                              <div className="flex items-center justify-center gap-1.5">
+                                <Button
+                                  aria-label="Download"
+                                  size="icon"
+                                  variant="outline"
+                                  className="h-9 w-9"
+                                  onClick={() => download(f)}
+                                >
+                                  <Download className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  aria-label="Delete"
+                                  size="icon"
+                                  variant="outline"
+                                  className="h-9 w-9 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                                  onClick={() => setToDelete(f)}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Delete confirmation */}
       <Dialog
