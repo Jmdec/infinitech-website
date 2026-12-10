@@ -70,6 +70,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { EmployeeForm } from "@/components/admin/employee-form";
 import EmployeeMilestones from "@/components/admin/employee-milestones";
+import EmployeeLogs from "@/components/admin/employee-logs";
 import {
   type Employee,
   type EmployeeFormData,
@@ -572,7 +573,8 @@ export default function EmployeeMasterfilePage() {
 
   // Show only employees with at least one missing gov ID.
   const [pendingOnly, setPendingOnly] = useState(false);
-
+  // Top tabs: the employee list or the audit logs.
+  const [tab, setTab] = useState<"employees" | "logs">("employees");
   const [viewRecord, setViewRecord] = useState<Employee | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -1705,528 +1707,563 @@ export default function EmployeeMasterfilePage() {
         </div>
       </div>
 
-      <div className="w-full min-w-0 space-y-5 py-5 sm:py-8">
-        {/* Employee Records Card */}
-        <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="space-y-3 border-b border-slate-100 p-4 sm:p-5">
-            {/* Search and Filters */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              {/* Search Input */}
-              <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <Input
-                  aria-label="Search employee records"
-                  className="pl-9"
-                  placeholder="Search by name, ID, department, or position"
-                  value={searchQuery}
-                  onChange={(event) => {
-                    setSearchQuery(event.target.value);
-                    setCurrentPage(1);
-                  }}
-                />
-              </div>
+      {/* ── Tabs ── */}
+      <div className="border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
+        <div className="flex gap-1">
+          {(
+            [
+              ["employees", "Employees"],
+              ["logs", "Logs"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              className={`-mb-px border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                tab === key
+                  ? "border-blue-600 text-blue-600"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+              type="button"
+              onClick={() => setTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-              {/* Status Filter Dropdown */}
-              <div className="flex shrink-0 items-center gap-2">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      aria-label="Filter employees by status"
-                      className="relative gap-2"
-                      variant="outline"
-                    >
-                      {pendingCount > 0 && (
-                        <span
-                          className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white"
-                          title={`${pendingCount} with pending gov IDs`}
-                        />
-                      )}
-                      <SlidersHorizontal className="h-4 w-4" />
-                      Filters
-                      {(statusFilter !== DEFAULT_STATUS_FILTER ||
-                        pendingOnly) && (
-                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-cyan-700 px-1.5 text-xs font-semibold text-white">
-                          {(statusFilter !== DEFAULT_STATUS_FILTER ? 1 : 0) +
-                            (pendingOnly ? 1 : 0)}
-                        </span>
-                      )}
-                      <ChevronDown className="h-4 w-4 opacity-60" />
-                    </Button>
-                  </DropdownMenuTrigger>
+      {tab === "logs" ? (
+        <EmployeeLogs />
+      ) : (
+        <div className="w-full min-w-0 space-y-5 py-5 sm:py-8">
+          {/* Employee Records Card */}
+          <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="space-y-3 border-b border-slate-100 p-4 sm:p-5">
+              {/* Search and Filters */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                {/* Search Input */}
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    aria-label="Search employee records"
+                    className="pl-9"
+                    placeholder="Search by name, ID, department, or position"
+                    value={searchQuery}
+                    onChange={(event) => {
+                      setSearchQuery(event.target.value);
+                      setCurrentPage(1);
+                    }}
+                  />
+                </div>
 
-                  <DropdownMenuContent
-                    align="end"
-                    className="z-[999] w-64 border border-gray-200 bg-white text-gray-900 shadow-xl opacity-100"
-                  >
-                    <DropdownMenuRadioGroup
-                      value={statusFilter}
-                      onValueChange={(value) => {
-                        handleStatusFilterChange(
-                          value as EmployeeStatus | "All",
-                        );
-                        setCurrentPage(1);
-                      }}
-                    >
-                      <DropdownMenuRadioItem value="All">
-                        <div className="flex w-full items-center justify-between gap-4">
-                          <span>All Employees</span>
-                          <span className="text-xs text-muted-foreground">
-                            {employees.length}
+                {/* Status Filter Dropdown */}
+                <div className="flex shrink-0 items-center gap-2">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        aria-label="Filter employees by status"
+                        className="relative gap-2"
+                        variant="outline"
+                      >
+                        {pendingCount > 0 && (
+                          <span
+                            className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white"
+                            title={`${pendingCount} with pending gov IDs`}
+                          />
+                        )}
+                        <SlidersHorizontal className="h-4 w-4" />
+                        Filters
+                        {(statusFilter !== DEFAULT_STATUS_FILTER ||
+                          pendingOnly) && (
+                          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-cyan-700 px-1.5 text-xs font-semibold text-white">
+                            {(statusFilter !== DEFAULT_STATUS_FILTER ? 1 : 0) +
+                              (pendingOnly ? 1 : 0)}
                           </span>
-                        </div>
-                      </DropdownMenuRadioItem>
+                        )}
+                        <ChevronDown className="h-4 w-4 opacity-60" />
+                      </Button>
+                    </DropdownMenuTrigger>
 
-                      {EMPLOYEE_STATUSES.map((status) => (
-                        <DropdownMenuRadioItem key={status} value={status}>
+                    <DropdownMenuContent
+                      align="end"
+                      className="z-[999] w-64 border border-gray-200 bg-white text-gray-900 shadow-xl opacity-100"
+                    >
+                      <DropdownMenuRadioGroup
+                        value={statusFilter}
+                        onValueChange={(value) => {
+                          handleStatusFilterChange(
+                            value as EmployeeStatus | "All",
+                          );
+                          setCurrentPage(1);
+                        }}
+                      >
+                        <DropdownMenuRadioItem value="All">
                           <div className="flex w-full items-center justify-between gap-4">
-                            <span>{status}</span>
+                            <span>All Employees</span>
                             <span className="text-xs text-muted-foreground">
-                              {statusCounts[status] ?? 0}
+                              {employees.length}
                             </span>
                           </div>
                         </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
 
-                    <DropdownMenuSeparator />
+                        {EMPLOYEE_STATUSES.map((status) => (
+                          <DropdownMenuRadioItem key={status} value={status}>
+                            <div className="flex w-full items-center justify-between gap-4">
+                              <span>{status}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {statusCounts[status] ?? 0}
+                              </span>
+                            </div>
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
 
-                    <DropdownMenuItem
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        setPendingOnly((v) => !v);
+                      <DropdownMenuSeparator />
+
+                      <DropdownMenuItem
+                        onSelect={(e) => {
+                          e.preventDefault();
+                          setPendingOnly((v) => !v);
+                          setCurrentPage(1);
+                        }}
+                      >
+                        <span className="flex w-full items-center justify-between gap-4">
+                          <span>
+                            {pendingOnly ? "✓ " : ""}Incomplete Gov IDs
+                          </span>
+                          <span className="text-xs font-semibold text-red-600">
+                            {pendingCount}
+                          </span>
+                        </span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  {(statusFilter !== DEFAULT_STATUS_FILTER ||
+                    pendingOnly ||
+                    searchQuery.trim() !== "") && (
+                    <Button
+                      className="shrink-0"
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        setSearchQuery("");
+                        handleStatusFilterChange(DEFAULT_STATUS_FILTER);
+                        setPendingOnly(false);
                         setCurrentPage(1);
                       }}
                     >
-                      <span className="flex w-full items-center justify-between gap-4">
-                        <span>{pendingOnly ? "✓ " : ""}Incomplete Gov IDs</span>
-                        <span className="text-xs font-semibold text-red-600">
-                          {pendingCount}
-                        </span>
-                      </span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                {(statusFilter !== DEFAULT_STATUS_FILTER ||
-                  pendingOnly ||
-                  searchQuery.trim() !== "") && (
-                  <Button
-                    className="shrink-0"
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      setSearchQuery("");
-                      handleStatusFilterChange(DEFAULT_STATUS_FILTER);
-                      setPendingOnly(false);
-                      setCurrentPage(1);
-                    }}
-                  >
-                    Clear
-                  </Button>
-                )}
+                      Clear
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Employee Table */}
-          <CardContent className="p-0">
-            <div className="w-full overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-b border-slate-200 bg-slate-50/80 hover:bg-slate-50/80">
-                    {sortableHead("id_number", "ID Number")}
-                    {sortableHead("employee", "Employee")}
-                    {sortableHead(
-                      "department",
-                      "Department",
-                      "hidden md:table-cell",
-                    )}
-                    {sortableHead(
-                      "position",
-                      "Position",
-                      "hidden lg:table-cell",
-                    )}
-                    {sortableHead(
-                      "date_hired",
-                      "Date Hired",
-                      "hidden lg:table-cell",
-                    )}
-                    {sortableHead("status", "Status")}
-                    <TableHead className="h-11 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <div className="flex items-center justify-center">
-                        Actions
-                      </div>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-
-                <TableBody>
-                  {initialLoading && employees.length === 0 ? (
-                    Array.from({ length: 6 }, (_, i) => (
-                      <TableRow
-                        key={`skeleton-${i}`}
-                        className="border-b border-slate-100"
-                      >
-                        <TableCell className="px-6 py-3.5">
-                          <div className="h-4 w-14 animate-pulse rounded bg-slate-200" />
-                        </TableCell>
-
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-slate-200" />
-                            <div className="space-y-2">
-                              <div className="h-3.5 w-36 animate-pulse rounded bg-slate-200" />
-                              <div className="h-3 w-44 animate-pulse rounded bg-slate-100" />
-                              <div className="h-3 w-28 animate-pulse rounded bg-slate-100" />
-                            </div>
-                          </div>
-                        </TableCell>
-
-                        <TableCell className="hidden md:table-cell">
-                          <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
-                        </TableCell>
-
-                        <TableCell className="hidden lg:table-cell">
-                          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
-                        </TableCell>
-
-                        <TableCell className="hidden lg:table-cell">
-                          <div className="h-4 w-20 animate-pulse rounded bg-slate-200" />
-                        </TableCell>
-
-                        <TableCell>
-                          <div className="h-8 w-[110px] animate-pulse rounded-full bg-slate-200" />
-                        </TableCell>
-
-                        <TableCell>
-                          <div className="mx-auto h-9 w-24 animate-pulse rounded-lg bg-slate-200" />
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : paginated.length === 0 ? (
-                    <TableRow>
-                      <TableCell className="h-64 text-center" colSpan={7}>
-                        <div className="flex flex-col items-center justify-center gap-3">
-                          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-50">
-                            <Users className="h-6 w-6 text-slate-400" />
-                          </div>
-                          <div>
-                            <p className="font-semibold text-slate-800">
-                              No employee records found
-                            </p>
-                            <p className="mt-1 text-sm text-slate-500">
-                              Try adjusting your search or status filter.
-                            </p>
-                          </div>
+            {/* Employee Table */}
+            <CardContent className="p-0">
+              <div className="w-full overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-b border-slate-200 bg-slate-50/80 hover:bg-slate-50/80">
+                      {sortableHead("id_number", "ID Number")}
+                      {sortableHead("employee", "Employee")}
+                      {sortableHead(
+                        "department",
+                        "Department",
+                        "hidden md:table-cell",
+                      )}
+                      {sortableHead(
+                        "position",
+                        "Position",
+                        "hidden lg:table-cell",
+                      )}
+                      {sortableHead(
+                        "date_hired",
+                        "Date Hired",
+                        "hidden lg:table-cell",
+                      )}
+                      {sortableHead("status", "Status")}
+                      <TableHead className="h-11 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        <div className="flex items-center justify-center">
+                          Actions
                         </div>
-                      </TableCell>
+                      </TableHead>
                     </TableRow>
-                  ) : (
-                    paginated.map((employee) => {
-                      const missingGovIds = isActiveEmployee(employee)
-                        ? getMissingGovIds(employee)
-                        : [];
+                  </TableHeader>
 
-                      return (
+                  <TableBody>
+                    {initialLoading && employees.length === 0 ? (
+                      Array.from({ length: 6 }, (_, i) => (
                         <TableRow
-                          key={employee.id}
-                          className="border-b border-slate-100 transition-colors hover:bg-blue-50/40"
+                          key={`skeleton-${i}`}
+                          className="border-b border-slate-100"
                         >
-                          {/* ID */}
-                          <TableCell className="min-w-[50px] px-6 py-3.5 font-mono text-sm text-slate-600">
-                            {employee.id_number}
+                          <TableCell className="px-6 py-3.5">
+                            <div className="h-4 w-14 animate-pulse rounded bg-slate-200" />
                           </TableCell>
 
-                          {/* Employee Identity */}
-                          <TableCell className="min-w-[200px]">
+                          <TableCell>
                             <div className="flex items-center gap-3">
-                              <AvatarWithBirthdayHat
-                                className="flex h-10 w-10 shrink-0 items-center justify-center bg-blue-100 text-sm font-bold text-blue-700 ring-2 ring-white"
-                                employee={employee}
-                              />
-
-                              <div className="min-w-0 justify-center items-center">
-                                <p className="max-w-[220px] truncate text-sm font-semibold text-slate-900">
-                                  {getShortName(employee)}
-                                </p>
-
-                                {/* Email */}
-                                <div className="group/email mt-0.5 flex max-w-[220px] items-center gap-1">
-                                  <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
-                                    {employee.email_address ||
-                                      "No email provided"}
-                                  </p>
-
-                                  {employee.email_address && (
-                                    <Button
-                                      aria-label={`Copy email ${employee.email_address}`}
-                                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full p-0 text-slate-500 opacity-0 transition-opacity group-hover/email:opacity-100 focus-visible:opacity-100 hover:text-cyan-700"
-                                      size="icon"
-                                      title="Copy email"
-                                      type="button"
-                                      variant="ghost"
-                                      onClick={() =>
-                                        handleCopyEmail(employee.email_address!)
-                                      }
-                                    >
-                                      <Copy className="h-3 w-3" />
-                                    </Button>
-                                  )}
-                                </div>
-
-                                {/* Phone */}
-                                <div className="group/phone mt-0.5 flex max-w-[190px] items-center gap-1">
-                                  <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
-                                    {employee.mobile_number
-                                      ? formatMobileNumber(
-                                          employee.mobile_number,
-                                        )
-                                      : "No phone number provided"}
-                                  </p>
-
-                                  {employee.mobile_number && (
-                                    <a
-                                      aria-label={`Call ${employee.mobile_number}`}
-                                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-500 opacity-0 transition-opacity group-hover/phone:opacity-100 hover:text-cyan-700 focus-visible:opacity-100"
-                                      href={`tel:${employee.mobile_number.replace(/[^\d+]/g, "")}`}
-                                      title={`Call ${employee.mobile_number}`}
-                                    >
-                                      <Phone className="h-3.5 w-3.5" />
-                                    </a>
-                                  )}
-                                </div>
-
-                                {/* Work anniversary notice */}
-                                <AnniversaryNotice employee={employee} />
+                              <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-slate-200" />
+                              <div className="space-y-2">
+                                <div className="h-3.5 w-36 animate-pulse rounded bg-slate-200" />
+                                <div className="h-3 w-44 animate-pulse rounded bg-slate-100" />
+                                <div className="h-3 w-28 animate-pulse rounded bg-slate-100" />
                               </div>
                             </div>
                           </TableCell>
 
-                          {/* Department */}
-                          <TableCell className="hidden max-w-[180px] md:table-cell">
-                            <span className="block truncate text-sm text-slate-600">
-                              {employee.department || "—"}
-                            </span>
+                          <TableCell className="hidden md:table-cell">
+                            <div className="h-4 w-24 animate-pulse rounded bg-slate-200" />
                           </TableCell>
 
-                          {/* Position */}
                           <TableCell className="hidden lg:table-cell">
-                            <div className="flex max-w-[190px] items-center gap-2">
-                              <Briefcase className="h-4 w-4 shrink-0 text-slate-400" />
-                              <span className="truncate text-sm text-slate-600">
-                                {employee.position || "—"}
-                              </span>
-                              {employee.is_regular ? (
-                                <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                                  Regular
-                                </span>
-                              ) : null}
-                            </div>
+                            <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
                           </TableCell>
 
-                          {/* Date Hired */}
-                          <TableCell className="hidden whitespace-nowrap text-sm text-slate-500 lg:table-cell">
-                            {formatDate(employee.date_hired)}
+                          <TableCell className="hidden lg:table-cell">
+                            <div className="h-4 w-20 animate-pulse rounded bg-slate-200" />
                           </TableCell>
 
-                          {/* Status */}
-                          <TableCell className="whitespace-nowrap">
-                            <div className="flex flex-col items-start gap-1">
-                              <Select
-                                disabled={statusUpdatingId === employee.id}
-                                value={employee.status}
-                                onValueChange={(v) =>
-                                  handleQuickStatusChange(
-                                    employee,
-                                    v as EmployeeStatus,
-                                  )
-                                }
-                              >
-                                <SelectTrigger
-                                  className={`h-8 w-[110px] rounded-full px-2 py-1 text-xs font-semibold shadow-none focus:ring-0 focus:ring-offset-0 ${STATUS_BADGE_CLASSES[employee.status]}`}
-                                >
-                                  <span className="inline-flex items-center gap-1.5">
-                                    {statusUpdatingId === employee.id && (
-                                      <Loader className="h-3 w-3 animate-spin" />
-                                    )}
-                                    <SelectValue />
-                                  </span>
-                                </SelectTrigger>
-
-                                <SelectContent
-                                  className="z-[999] border border-slate-200 bg-white text-slate-900 shadow-xl"
-                                  position="popper"
-                                >
-                                  {EMPLOYEE_STATUSES.map((s) => (
-                                    <SelectItem key={s} value={s}>
-                                      {s}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-
-                              {missingGovIds.length > 0 && (
-                                <div
-                                  className="flex max-w-[150px] flex-wrap items-center gap-1"
-                                  title={`Pending gov ID: ${missingGovIds.join(", ")}`}
-                                >
-                                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white">
-                                    !
-                                  </span>
-                                  {missingGovIds.map((label) => (
-                                    <span
-                                      key={label}
-                                      className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 ring-1 ring-inset ring-red-200"
-                                    >
-                                      {label}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
+                          <TableCell>
+                            <div className="h-8 w-[110px] animate-pulse rounded-full bg-slate-200" />
                           </TableCell>
 
-                          {/* Actions */}
-                          <TableCell className="whitespace-nowrap pr-5">
-                            {/* Generate Dropdown Menu */}
-                            <div className="flex items-center justify-center py-2">
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    className="h-9 gap-1.5 rounded-lg border-slate-200 px-2.5 shadow-none hover:bg-slate-50"
-                                    size="sm"
-                                    variant="outline"
-                                  >
-                                    <FileStack className="h-4 w-4" />
-                                    Files
-                                    <ChevronDown className="h-3 w-3" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-
-                                <DropdownMenuContent
-                                  align="end"
-                                  className="z-[999] w-60 border border-slate-200 bg-white shadow-xl"
-                                >
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      openEmployeeIdDialog(employee)
-                                    }
-                                  >
-                                    <CreditCard className="mr-2 h-4 w-4 text-indigo-600" />
-                                    Issue Employee ID
-                                  </DropdownMenuItem>
-
-                                  <DropdownMenuSeparator />
-
-                                  <DropdownMenuItem
-                                    onClick={() => openCoeDialog(employee)}
-                                  >
-                                    <FileText className="mr-2 h-4 w-4 text-blue-600" />
-                                    Generate COE
-                                  </DropdownMenuItem>
-
-                                  <DropdownMenuItem
-                                    onClick={() =>
-                                      openClearanceDialog(employee)
-                                    }
-                                  >
-                                    <ClipboardCheck className="mr-2 h-4 w-4 text-pink-600" />
-                                    Generate Clearance Form
-                                  </DropdownMenuItem>
-
-                                  <DropdownMenuItem
-                                    onClick={() => openCertDialog(employee)}
-                                  >
-                                    <BadgeCheck className="mr-2 h-4 w-4 text-emerald-600" />
-                                    Generate Clearance Certificate
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-
-                            <div className="flex items-center justify-center gap-1.5">
-                              <Button
-                                aria-label={`View ${getFullName(employee)}`}
-                                className="h-9 w-9 rounded-lg border-slate-200 text-slate-600 shadow-none hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                                size="icon"
-                                title="View employee"
-                                variant="outline"
-                                onClick={() => setViewRecord(employee)}
-                              >
-                                <Eye className="h-4 w-4" />
-                              </Button>
-
-                              <Button
-                                aria-label={`Edit ${getFullName(employee)}`}
-                                className="h-9 w-9 rounded-lg border-slate-200 text-slate-600 shadow-none hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700"
-                                size="icon"
-                                title="Edit employee"
-                                variant="outline"
-                                onClick={() => openEditDialog(employee)}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-
-                              {/* Opens the single shared delete dialog below */}
-                              <Button
-                                aria-label={`Delete ${getFullName(employee)}`}
-                                className="h-9 w-9 rounded-lg border-slate-200 text-slate-500 shadow-none hover:border-red-200 hover:bg-red-50 hover:text-red-600"
-                                size="icon"
-                                title="Delete employee"
-                                variant="outline"
-                                onClick={() => openDeleteDialog(employee)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
+                          <TableCell>
+                            <div className="mx-auto h-9 w-24 animate-pulse rounded-lg bg-slate-200" />
                           </TableCell>
                         </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+                      ))
+                    ) : paginated.length === 0 ? (
+                      <TableRow>
+                        <TableCell className="h-64 text-center" colSpan={7}>
+                          <div className="flex flex-col items-center justify-center gap-3">
+                            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-50">
+                              <Users className="h-6 w-6 text-slate-400" />
+                            </div>
+                            <div>
+                              <p className="font-semibold text-slate-800">
+                                No employee records found
+                              </p>
+                              <p className="mt-1 text-sm text-slate-500">
+                                Try adjusting your search or status filter.
+                              </p>
+                            </div>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      paginated.map((employee) => {
+                        const missingGovIds = isActiveEmployee(employee)
+                          ? getMissingGovIds(employee)
+                          : [];
 
-            {/* Footer */}
-            <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <p className="text-xs text-slate-500">
-                Page {currentPage} of {Math.max(totalPages, 1)}
-                <span className="mx-2">·</span>
-                {filteredEmployees.length} matching records
-              </p>
+                        return (
+                          <TableRow
+                            key={employee.id}
+                            className="border-b border-slate-100 transition-colors hover:bg-blue-50/40"
+                          >
+                            {/* ID */}
+                            <TableCell className="min-w-[50px] px-6 py-3.5 font-mono text-sm text-slate-600">
+                              {employee.id_number}
+                            </TableCell>
 
-              {totalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <Button
-                    className="h-9 rounded-lg px-3"
-                    disabled={currentPage === 1}
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                  >
-                    <ChevronLeft className="mr-1 h-4 w-4" />
-                    Previous
-                  </Button>
+                            {/* Employee Identity */}
+                            <TableCell className="min-w-[200px]">
+                              <div className="flex items-center gap-3">
+                                <AvatarWithBirthdayHat
+                                  className="flex h-10 w-10 shrink-0 items-center justify-center bg-blue-100 text-sm font-bold text-blue-700 ring-2 ring-white"
+                                  employee={employee}
+                                />
 
-                  <Button
-                    className="h-9 rounded-lg px-3"
-                    disabled={currentPage === totalPages}
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setCurrentPage((p) => Math.min(p + 1, totalPages))
-                    }
-                  >
-                    Next
-                    <ChevronRight className="ml-1 h-4 w-4" />
-                  </Button>
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+                                <div className="min-w-0 justify-center items-center">
+                                  <p className="max-w-[220px] truncate text-sm font-semibold text-slate-900">
+                                    {getShortName(employee)}
+                                  </p>
+
+                                  {/* Email */}
+                                  <div className="group/email mt-0.5 flex max-w-[220px] items-center gap-1">
+                                    <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
+                                      {employee.email_address ||
+                                        "No email provided"}
+                                    </p>
+
+                                    {employee.email_address && (
+                                      <Button
+                                        aria-label={`Copy email ${employee.email_address}`}
+                                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full p-0 text-slate-500 opacity-0 transition-opacity group-hover/email:opacity-100 focus-visible:opacity-100 hover:text-cyan-700"
+                                        size="icon"
+                                        title="Copy email"
+                                        type="button"
+                                        variant="ghost"
+                                        onClick={() =>
+                                          handleCopyEmail(
+                                            employee.email_address!,
+                                          )
+                                        }
+                                      >
+                                        <Copy className="h-3 w-3" />
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  {/* Phone */}
+                                  <div className="group/phone mt-0.5 flex max-w-[190px] items-center gap-1">
+                                    <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
+                                      {employee.mobile_number
+                                        ? formatMobileNumber(
+                                            employee.mobile_number,
+                                          )
+                                        : "No phone number provided"}
+                                    </p>
+
+                                    {employee.mobile_number && (
+                                      <a
+                                        aria-label={`Call ${employee.mobile_number}`}
+                                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-500 opacity-0 transition-opacity group-hover/phone:opacity-100 hover:text-cyan-700 focus-visible:opacity-100"
+                                        href={`tel:${employee.mobile_number.replace(/[^\d+]/g, "")}`}
+                                        title={`Call ${employee.mobile_number}`}
+                                      >
+                                        <Phone className="h-3.5 w-3.5" />
+                                      </a>
+                                    )}
+                                  </div>
+
+                                  {/* Work anniversary notice */}
+                                  <AnniversaryNotice employee={employee} />
+                                </div>
+                              </div>
+                            </TableCell>
+
+                            {/* Department */}
+                            <TableCell className="hidden max-w-[180px] md:table-cell">
+                              <span className="block truncate text-sm text-slate-600">
+                                {employee.department || "—"}
+                              </span>
+                            </TableCell>
+
+                            {/* Position */}
+                            <TableCell className="hidden lg:table-cell">
+                              <div className="flex max-w-[190px] items-center gap-2">
+                                <Briefcase className="h-4 w-4 shrink-0 text-slate-400" />
+                                <span className="truncate text-sm text-slate-600">
+                                  {employee.position || "—"}
+                                </span>
+                                {employee.is_regular ? (
+                                  <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                                    Regular
+                                  </span>
+                                ) : null}
+                              </div>
+                            </TableCell>
+
+                            {/* Date Hired */}
+                            <TableCell className="hidden whitespace-nowrap text-sm text-slate-500 lg:table-cell">
+                              {formatDate(employee.date_hired)}
+                            </TableCell>
+
+                            {/* Status */}
+                            <TableCell className="whitespace-nowrap">
+                              <div className="flex flex-col items-start gap-1">
+                                <Select
+                                  disabled={statusUpdatingId === employee.id}
+                                  value={employee.status}
+                                  onValueChange={(v) =>
+                                    handleQuickStatusChange(
+                                      employee,
+                                      v as EmployeeStatus,
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger
+                                    className={`h-8 w-[110px] rounded-full px-2 py-1 text-xs font-semibold shadow-none focus:ring-0 focus:ring-offset-0 ${STATUS_BADGE_CLASSES[employee.status]}`}
+                                  >
+                                    <span className="inline-flex items-center gap-1.5">
+                                      {statusUpdatingId === employee.id && (
+                                        <Loader className="h-3 w-3 animate-spin" />
+                                      )}
+                                      <SelectValue />
+                                    </span>
+                                  </SelectTrigger>
+
+                                  <SelectContent
+                                    className="z-[999] border border-slate-200 bg-white text-slate-900 shadow-xl"
+                                    position="popper"
+                                  >
+                                    {EMPLOYEE_STATUSES.map((s) => (
+                                      <SelectItem key={s} value={s}>
+                                        {s}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+
+                                {missingGovIds.length > 0 && (
+                                  <div
+                                    className="flex max-w-[150px] flex-wrap items-center gap-1"
+                                    title={`Pending gov ID: ${missingGovIds.join(", ")}`}
+                                  >
+                                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white">
+                                      !
+                                    </span>
+                                    {missingGovIds.map((label) => (
+                                      <span
+                                        key={label}
+                                        className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 ring-1 ring-inset ring-red-200"
+                                      >
+                                        {label}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </TableCell>
+
+                            {/* Actions */}
+                            <TableCell className="whitespace-nowrap pr-5">
+                              {/* Generate Dropdown Menu */}
+                              <div className="flex items-center justify-center py-2">
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      className="h-9 gap-1.5 rounded-lg border-slate-200 px-2.5 shadow-none hover:bg-slate-50"
+                                      size="sm"
+                                      variant="outline"
+                                    >
+                                      <FileStack className="h-4 w-4" />
+                                      Files
+                                      <ChevronDown className="h-3 w-3" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+
+                                  <DropdownMenuContent
+                                    align="end"
+                                    className="z-[999] w-60 border border-slate-200 bg-white shadow-xl"
+                                  >
+                                    <DropdownMenuItem
+                                      onClick={() =>
+                                        openEmployeeIdDialog(employee)
+                                      }
+                                    >
+                                      <CreditCard className="mr-2 h-4 w-4 text-indigo-600" />
+                                      Issue Employee ID
+                                    </DropdownMenuItem>
+
+                                    <DropdownMenuSeparator />
+
+                                    <DropdownMenuItem
+                                      onClick={() => openCoeDialog(employee)}
+                                    >
+                                      <FileText className="mr-2 h-4 w-4 text-blue-600" />
+                                      Generate COE
+                                    </DropdownMenuItem>
+
+                                    <DropdownMenuItem
+                                      onClick={() =>
+                                        openClearanceDialog(employee)
+                                      }
+                                    >
+                                      <ClipboardCheck className="mr-2 h-4 w-4 text-pink-600" />
+                                      Generate Clearance Form
+                                    </DropdownMenuItem>
+
+                                    <DropdownMenuItem
+                                      onClick={() => openCertDialog(employee)}
+                                    >
+                                      <BadgeCheck className="mr-2 h-4 w-4 text-emerald-600" />
+                                      Generate Clearance Certificate
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
+
+                              <div className="flex items-center justify-center gap-1.5">
+                                <Button
+                                  aria-label={`View ${getFullName(employee)}`}
+                                  className="h-9 w-9 rounded-lg border-slate-200 text-slate-600 shadow-none hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                                  size="icon"
+                                  title="View employee"
+                                  variant="outline"
+                                  onClick={() => setViewRecord(employee)}
+                                >
+                                  <Eye className="h-4 w-4" />
+                                </Button>
+
+                                <Button
+                                  aria-label={`Edit ${getFullName(employee)}`}
+                                  className="h-9 w-9 rounded-lg border-slate-200 text-slate-600 shadow-none hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700"
+                                  size="icon"
+                                  title="Edit employee"
+                                  variant="outline"
+                                  onClick={() => openEditDialog(employee)}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+
+                                {/* Opens the single shared delete dialog below */}
+                                <Button
+                                  aria-label={`Delete ${getFullName(employee)}`}
+                                  className="h-9 w-9 rounded-lg border-slate-200 text-slate-500 shadow-none hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                                  size="icon"
+                                  title="Delete employee"
+                                  variant="outline"
+                                  onClick={() => openDeleteDialog(employee)}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+
+              {/* Footer */}
+              <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <p className="text-xs text-slate-500">
+                  Page {currentPage} of {Math.max(totalPages, 1)}
+                  <span className="mx-2">·</span>
+                  {filteredEmployees.length} matching records
+                </p>
+
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      className="h-9 rounded-lg px-3"
+                      disabled={currentPage === 1}
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+                    >
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Previous
+                    </Button>
+
+                    <Button
+                      className="h-9 rounded-lg px-3"
+                      disabled={currentPage === totalPages}
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setCurrentPage((p) => Math.min(p + 1, totalPages))
+                      }
+                    >
+                      Next
+                      <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ── Single shared delete dialog (replaces one-per-row) ── */}
 
       {/* ── Single shared delete dialog (replaces one-per-row) ── */}
       <Dialog
