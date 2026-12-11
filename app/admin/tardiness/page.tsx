@@ -45,6 +45,7 @@ const SHIFT_START_MINUTES = 8 * 60;
 const GRACE_MINUTES = 5;
 const MAX_CHIPS = 3;
 const PAGE_SIZE = 10;
+const REASON_MAX = 500;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 type TardyRecord = {
@@ -57,6 +58,7 @@ type TardyRecord = {
   position: string;
   date: string; // yyyy-MM-dd
   time_in: string; // HH:mm or HH:mm:ss
+  reason: string | null;
 };
 type Row = TardyRecord & { minutes: number; late: boolean; label: string };
 type EmployeeOption = {
@@ -67,7 +69,12 @@ type EmployeeOption = {
   department: string;
   position: string;
 };
-type Form = { employee_number: string; date: string; time_in: string };
+type Form = {
+  employee_number: string;
+  date: string;
+  time_in: string;
+  reason: string;
+};
 type Cutoff = "all" | "first" | "second";
 type ConfirmRequest = {
   title: string;
@@ -76,13 +83,20 @@ type ConfirmRequest = {
   destructive?: boolean;
 };
 
-const EMPTY_FORM: Form = { employee_number: "", date: "", time_in: "" };
+const EMPTY_FORM: Form = {
+  employee_number: "",
+  date: "",
+  time_in: "",
+  reason: "",
+};
 const GRID_7: React.CSSProperties = {
   display: "grid",
   gridTemplateColumns: "repeat(7, minmax(0, 1fr))",
 };
 const selectClass =
   "h-9 rounded-md border border-input bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-cyan-600";
+const textareaClass =
+  "min-h-[88px] w-full resize-y rounded-md border border-input bg-white px-3 py-2 text-sm font-normal outline-none placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-cyan-600";
 
 const toMinutes = (t: string) => {
   const [h, m] = t.split(":").map(Number);
@@ -182,7 +196,7 @@ function Field({
   label,
   children,
 }: {
-  label: string;
+  label: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -230,6 +244,7 @@ export default function TardinessPage() {
 
   const today = new Date();
   const monthKey = format(month, "yyyy-MM");
+  const reasonValid = form.reason.trim().length > 0;
 
   const loadRecords = useCallback(async () => {
     setLoading(true);
@@ -339,6 +354,7 @@ export default function TardinessPage() {
               r.nickname || "",
               r.department,
               r.position,
+              r.reason || "",
             ].some((v) => v.toLowerCase().includes(q))) &&
           (department === "All" || r.department === department) &&
           (!lateOnly || r.late),
@@ -458,6 +474,7 @@ export default function TardinessPage() {
       employee_number: r.employee_number,
       date: r.date,
       time_in: r.time_in.slice(0, 5),
+      reason: r.reason ?? "",
     });
     setSelectedEmployee({
       id: r.employee_id,
@@ -490,10 +507,14 @@ export default function TardinessPage() {
       return toast.error("Select an employee from the suggestions.");
     if (!form.date || !form.time_in)
       return toast.error("Enter the date and time in.");
+    const reason = form.reason.trim();
+    if (!reason) return toast.error("Enter a reason.");
+    if (reason.length > REASON_MAX)
+      return toast.error(`Reason must be ${REASON_MAX} characters or fewer.`);
     if (editing) {
       const ok = await askConfirm({
         title: "Save changes?",
-        description: `The time-in for ${selectedEmployee.name} will be updated to ${format(parseDay(form.date), "MMM d, yyyy")} at ${format12(form.time_in)}.`,
+        description: `The time-in for ${selectedEmployee.name} will be updated to ${format(parseDay(form.date), "MMM d, yyyy")} at ${format12(form.time_in)}. Reason: ${reason}`,
         confirmLabel: "Save changes",
       });
       if (!ok) return;
@@ -509,6 +530,7 @@ export default function TardinessPage() {
             employee_id: selectedEmployee.id,
             date: form.date,
             time_in: form.time_in,
+            reason,
           }),
         },
       );
@@ -646,7 +668,7 @@ export default function TardinessPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, nickname, ID or department"
+                placeholder="Search by name, nickname, ID, department or reason"
                 aria-label="Search tardiness records"
                 className="pl-9"
               />
@@ -765,7 +787,7 @@ export default function TardinessPage() {
                                 <button
                                   key={r.id}
                                   onClick={() => setSelected(r)}
-                                  title={`${r.employee_number}, ${r.employee_name}, in at ${format12(r.time_in)} (${chipNote(r)})`}
+                                  title={`${r.employee_number}, ${r.employee_name}, in at ${format12(r.time_in)} (${chipNote(r)})${r.reason ? `. Reason: ${r.reason}` : ""}`}
                                   className={`block w-full truncate rounded px-1.5 py-0.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${chipClass(r)}`}
                                 >
                                   <span className="font-medium">{r.label}</span>{" "}
@@ -849,6 +871,7 @@ export default function TardinessPage() {
                           <th className="px-3 py-2.5 font-medium">
                             Minutes late
                           </th>
+                          <th className="px-3 py-2.5 font-medium">Reason</th>
                           <th className="px-4 py-2.5 text-right font-medium">
                             <span className="sr-only">Actions</span>
                           </th>
@@ -881,6 +904,14 @@ export default function TardinessPage() {
                             </td>
                             <td className="px-3 py-3">
                               <LateBadge row={r} />
+                            </td>
+                            <td className="max-w-[260px] px-3 py-3">
+                              <p
+                                className="truncate text-slate-600"
+                                title={r.reason ?? undefined}
+                              >
+                                {r.reason || "—"}
+                              </p>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <Button
@@ -1041,6 +1072,9 @@ export default function TardinessPage() {
                             <tr
                               key={r.id}
                               onClick={() => setSelected(r)}
+                              title={
+                                r.reason ? `Reason: ${r.reason}` : undefined
+                              }
                               className="cursor-pointer text-slate-700 hover:bg-slate-50"
                             >
                               <td className="px-3 py-2 font-medium text-slate-900">
@@ -1156,6 +1190,11 @@ export default function TardinessPage() {
                             <span className="block text-xs tabular-nums text-slate-500">
                               {format12(r.time_in)}
                             </span>
+                            {r.reason && (
+                              <span className="block truncate text-xs text-slate-500">
+                                {r.reason}
+                              </span>
+                            )}
                           </span>
                           <LateBadge row={r} />
                         </button>
@@ -1282,6 +1321,29 @@ export default function TardinessPage() {
                 })()}
               </p>
             )}
+            <Field
+              label={
+                <>
+                  Reason <span className="text-rose-600">*</span>
+                </>
+              }
+            >
+              <textarea
+                value={form.reason}
+                onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                placeholder={
+                  editing
+                    ? "Why is this time-in being changed?"
+                    : "e.g. Traffic, medical appointment, official business"
+                }
+                maxLength={REASON_MAX}
+                className={textareaClass}
+                required
+              />
+              <span className="flex justify-end text-xs font-normal text-slate-400">
+                {form.reason.length}/{REASON_MAX}
+              </span>
+            </Field>
             <DialogFooter>
               <Button
                 type="button"
@@ -1292,7 +1354,7 @@ export default function TardinessPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={saving || !selectedEmployee}
+                disabled={saving || !selectedEmployee || !reasonValid}
                 className="bg-[#0e7490] text-white hover:bg-[#0c4a6e]"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
@@ -1347,6 +1409,12 @@ export default function TardinessPage() {
                     </dd>
                   </div>
                 ))}
+                <div className="min-w-0 sm:col-span-2">
+                  <dt className="text-xs text-slate-500">Reason</dt>
+                  <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm font-medium text-slate-900">
+                    {selected.reason || "—"}
+                  </dd>
+                </div>
               </dl>
 
               <DialogFooter className="flex-row justify-between gap-2 border-t border-slate-200 pt-4 sm:justify-between">
