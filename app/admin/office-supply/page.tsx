@@ -21,6 +21,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  ScrollText,
   Search,
   Trash2,
   TriangleAlert,
@@ -33,6 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StockMovementDialog, type StockAction } from "./InventoryStockDialog";
+import OfficeSupplyLogs from "./OfficeSupplyLogs";
 
 type SupplyItem = {
   id: number;
@@ -70,7 +72,7 @@ type ItemForm = {
 };
 
 type ApiResult = { message?: string; data?: unknown };
-type TabKey = "items" | "movements";
+type TabKey = "items" | "movements" | "logs";
 type StockStatus = "in" | "out";
 
 // Keep these in sync with the validation rules in OfficeSuppliesController.
@@ -215,6 +217,7 @@ export default function OfficeSuppliesPage() {
   const tabRefs = useRef<Record<TabKey, HTMLButtonElement | null>>({
     items: null,
     movements: null,
+    logs: null,
   });
 
   const setField = <K extends keyof ItemForm>(key: K, value: ItemForm[K]) =>
@@ -446,7 +449,9 @@ export default function OfficeSuppliesPage() {
     ? "Loading…"
     : activeTab === "items"
       ? `${items.length} item${items.length === 1 ? "" : "s"} · ${activeCount} active · ${outOfStockCount} out of stock`
-      : `${visibleMovements.length} movement${visibleMovements.length === 1 ? "" : "s"}${filteredItemName ? ` for ${filteredItemName}` : ""}`;
+      : activeTab === "movements"
+        ? `${visibleMovements.length} movement${visibleMovements.length === 1 ? "" : "s"}${filteredItemName ? ` for ${filteredItemName}` : ""}`
+        : "Who changed what, and when";
 
   const startNewItem = () => {
     setActiveTab("items");
@@ -458,6 +463,7 @@ export default function OfficeSuppliesPage() {
   const tabs: { key: TabKey; label: string }[] = [
     { key: "items", label: "Items" },
     { key: "movements", label: "Stock movements" },
+    { key: "logs", label: "Logs" },
   ];
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -584,8 +590,10 @@ export default function OfficeSuppliesPage() {
             <span className="grid h-16 w-16 place-items-center rounded-2xl bg-white/15 ring-1 ring-white/20">
               {activeTab === "items" ? (
                 <Package size={28} aria-hidden="true" />
-              ) : (
+              ) : activeTab === "movements" ? (
                 <Boxes size={28} aria-hidden="true" />
+              ) : (
+                <ScrollText size={28} aria-hidden="true" />
               )}
             </span>
             <div>
@@ -975,6 +983,16 @@ export default function OfficeSuppliesPage() {
               </>
             )}
           </section>
+        </div>
+
+        {/* Logs (mounted only while open, so it reloads fresh each time) */}
+        <div
+          role="tabpanel"
+          id="supplies-panel-logs"
+          aria-labelledby="supplies-tab-logs"
+          hidden={activeTab !== "logs"}
+        >
+          {activeTab === "logs" && <OfficeSupplyLogs />}
         </div>
       </div>
 
