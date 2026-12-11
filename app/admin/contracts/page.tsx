@@ -44,6 +44,7 @@ import {
   Eye,
   FilePlus2,
   FileSignature,
+  History,
   Loader,
   Pencil,
   Plus,
@@ -51,6 +52,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import ContractLogs from "@/components/admin/contract-logs";
 import { generateSchedule, toISODate } from "@/lib/contracts/schedule";
 import {
   describeDue,
@@ -92,6 +94,13 @@ const SERVICE_BADGE_CLASSES: Record<Service, string> = {
   "Social Media Management": "bg-blue-100 text-blue-700 border-blue-200",
   "Website Development": "bg-emerald-100 text-emerald-700 border-emerald-200",
 };
+
+/* Page tabs: the contracts table and the change log */
+const PAGE_TABS = [
+  { id: "contracts", label: "Contracts" },
+  { id: "logs", label: "Logs" },
+] as const;
+type PageTab = (typeof PAGE_TABS)[number]["id"];
 
 /**
  * Table layout: fixed column widths so every header lines up with its data.
@@ -287,6 +296,9 @@ const getPaymentInfo = (c: Contract, today: string): PaymentSummary => {
 
 export default function ContractsPage() {
   const router = useRouter();
+
+  // Contracts table or change log
+  const [pageTab, setPageTab] = useState<PageTab>("contracts");
 
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [loading, setLoading] = useState(true);
@@ -576,7 +588,7 @@ export default function ContractsPage() {
     startIndex + ITEMS_PER_PAGE,
   );
 
-  if (loading && contracts.length === 0) {
+  if (loading && contracts.length === 0 && pageTab === "contracts") {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
@@ -653,343 +665,392 @@ export default function ContractsPage() {
       </div>
 
       <div className="w-full py-8 space-y-6">
-        {/* ── Payment warnings: click a chip to filter the table ── */}
-        {(overdueCount > 0 || dueSoonCount > 0) && (
-          <div className="px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-100">
-              <AlertTriangle className="h-5 w-5 shrink-0" />
-              <span className="font-medium">Payments need attention</span>
-              {overdueCount > 0 && (
+        {/* ── Page tabs: Contracts / Logs ── */}
+        <div className="px-4 sm:px-6 lg:px-8">
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
+            <div className="flex gap-1">
+              {PAGE_TABS.map((t) => (
                 <button
+                  key={t.id}
                   type="button"
-                  onClick={() => togglePaymentFilter("Overdue")}
-                  className={`rounded-full border px-3 py-1 font-medium transition-colors ${
-                    paymentFilter === "Overdue"
-                      ? "bg-red-600 text-white border-red-600"
-                      : "bg-white text-red-700 border-red-200 hover:bg-red-50"
+                  onClick={() => setPageTab(t.id)}
+                  className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                    pageTab === t.id
+                      ? "border-blue-600 text-blue-600"
+                      : "border-transparent text-slate-500 hover:text-slate-800"
                   }`}
                 >
-                  {overdueCount} overdue
+                  {t.id === "contracts" ? (
+                    <FileSignature className="h-4 w-4" />
+                  ) : (
+                    <History className="h-4 w-4" />
+                  )}
+                  {t.label}
+                  {t.id === "contracts" && (
+                    <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {contracts.length}
+                    </span>
+                  )}
                 </button>
-              )}
-              {dueSoonCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => togglePaymentFilter("Due soon")}
-                  className={`rounded-full border px-3 py-1 font-medium transition-colors ${
-                    paymentFilter === "Due soon"
-                      ? "bg-amber-600 text-white border-amber-600"
-                      : "bg-white text-amber-800 border-amber-200 hover:bg-amber-100"
-                  }`}
-                >
-                  {dueSoonCount} due within {DUE_SOON_DAYS} days
-                </button>
-              )}
-              {paymentFilter !== "All" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentFilter("All");
-                    setCurrentPage(1);
-                  }}
-                  className="underline"
-                >
-                  Clear filter
-                </button>
-              )}
+              ))}
             </div>
           </div>
-        )}
+        </div>
 
-        {/* ── TABLE + LEFT SERVICE FILTER ── */}
-        <Card className="border-2 border-slate-200 shadow-xl bg-white/80 backdrop-blur overflow-hidden">
-          <CardHeader className="border-b bg-gradient-to-r from-slate-50 to-blue-50/30 px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-              <div>
-                <CardTitle className="text-xl sm:text-2xl flex items-center gap-2">
-                  <FileSignature className="h-5 w-5 sm:h-6 sm:w-6 text-blue-600" />
-                  All Contracts
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  Showing {filteredContracts.length === 0 ? 0 : startIndex + 1}–
-                  {Math.min(
-                    startIndex + ITEMS_PER_PAGE,
-                    filteredContracts.length,
-                  )}{" "}
-                  of {filteredContracts.length}
-                  {serviceFilter !== "All" ? ` (${serviceFilter})` : ""}
-                </CardDescription>
+        {pageTab === "logs" ? (
+          /* ───────────── LOGS TAB ───────────── */
+          <div className="px-4 sm:px-6 lg:px-8">
+            <ContractLogs />
+          </div>
+        ) : (
+          /* ───────────── CONTRACTS TAB ───────────── */
+          <>
+            {/* ── Payment warnings: click a chip to filter the table ── */}
+            {(overdueCount > 0 || dueSoonCount > 0) && (
+              <div className="px-4 sm:px-6 lg:px-8">
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-100">
+                  <AlertTriangle className="h-5 w-5 shrink-0" />
+                  <span className="font-medium">Payments need attention</span>
+                  {overdueCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => togglePaymentFilter("Overdue")}
+                      className={`rounded-full border px-3 py-1 font-medium transition-colors ${
+                        paymentFilter === "Overdue"
+                          ? "bg-red-600 text-white border-red-600"
+                          : "bg-white text-red-700 border-red-200 hover:bg-red-50"
+                      }`}
+                    >
+                      {overdueCount} overdue
+                    </button>
+                  )}
+                  {dueSoonCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => togglePaymentFilter("Due soon")}
+                      className={`rounded-full border px-3 py-1 font-medium transition-colors ${
+                        paymentFilter === "Due soon"
+                          ? "bg-amber-600 text-white border-amber-600"
+                          : "bg-white text-amber-800 border-amber-200 hover:bg-amber-100"
+                      }`}
+                    >
+                      {dueSoonCount} due within {DUE_SOON_DAYS} days
+                    </button>
+                  )}
+                  {paymentFilter !== "All" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentFilter("All");
+                        setCurrentPage(1);
+                      }}
+                      className="underline"
+                    >
+                      Clear filter
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="relative w-full sm:w-[280px]">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search by client, service, person..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="pl-9 border-2"
-                />
-              </div>
-            </div>
-          </CardHeader>
+            )}
 
-          <div className="flex flex-col lg:flex-row">
-            {/* Left-side service filter tabs */}
-            <aside className="lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r bg-slate-50/60 p-3 space-y-1">
-              <FilterTab
-                label="All"
-                count={contracts.length}
-                active={serviceFilter === "All"}
-                onClick={() => handleServiceFilterChange("All")}
-              />
-              {SERVICES.map((service) => (
-                <FilterTab
-                  key={service}
-                  label={service}
-                  count={serviceCounts[service] ?? 0}
-                  active={serviceFilter === service}
-                  badgeClass={SERVICE_BADGE_CLASSES[service]}
-                  onClick={() => handleServiceFilterChange(service)}
-                />
-              ))}
-            </aside>
+            {/* ── TABLE + LEFT SERVICE FILTER ── */}
+            <Card className="border-2 border-slate-200 shadow-xl bg-white/80 backdrop-blur overflow-hidden">
+              <CardHeader className="border-b bg-gradient-to-r from-slate-50 to-blue-50/30 px-4 sm:px-6 lg:px-8">
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                  <div>
+                    <CardTitle className="text-xl sm:text-2xl flex items-center gap-2">
+                      <FileSignature className="h-5 w-5 sm:h-6 sm:w-6 text-blue-600" />
+                      All Contracts
+                    </CardTitle>
+                    <CardDescription className="mt-1">
+                      Showing{" "}
+                      {filteredContracts.length === 0 ? 0 : startIndex + 1}–
+                      {Math.min(
+                        startIndex + ITEMS_PER_PAGE,
+                        filteredContracts.length,
+                      )}{" "}
+                      of {filteredContracts.length}
+                      {serviceFilter !== "All" ? ` (${serviceFilter})` : ""}
+                    </CardDescription>
+                  </div>
+                  <div className="relative w-full sm:w-[280px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Search by client, service, person..."
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="pl-9 border-2"
+                    />
+                  </div>
+                </div>
+              </CardHeader>
 
-            {/* min-w-0 lets this flex child shrink so the table scrolls inside it */}
-            <CardContent className="p-0 overflow-hidden flex-1 min-w-0">
-              <div className="w-full overflow-x-auto">
-                <Table className="table-fixed min-w-[1950px]">
-                  <colgroup>
-                    <col className="w-[230px]" />
-                    <col className="w-[230px]" />
-                    <col className="w-[100px]" />
-                    <col className="w-[130px]" />
-                    <col className="w-[150px]" />
-                    <col className="w-[140px]" />
-                    <col className="w-[160px]" />
-                    <col className="w-[170px]" />
-                    <col className="w-[150px]" />
-                    <col className="w-[160px]" />
-                    <col className="w-[200px]" />
-                    <col className="w-[150px]" />
-                  </colgroup>
-                  <TableHeader>
-                    <TableRow className="bg-slate-50 dark:bg-slate-800/50">
-                      <TableHead
-                        className={`font-semibold whitespace-nowrap ${FIRST_COL_PAD}`}
-                      >
-                        Client
-                      </TableHead>
-                      <TableHead className="font-semibold whitespace-nowrap">
-                        Service
-                      </TableHead>
-                      <TableHead className="font-semibold whitespace-nowrap">
-                        Term
-                      </TableHead>
-                      <TableHead className="font-semibold whitespace-nowrap">
-                        First Due Date
-                      </TableHead>
-                      <TableHead className="font-semibold text-right whitespace-nowrap">
-                        Contract Value
-                      </TableHead>
-                      <TableHead className="font-semibold text-right whitespace-nowrap">
-                        Total Paid
-                      </TableHead>
-                      <TableHead
-                        className={`font-semibold text-right whitespace-nowrap ${AMOUNT_PAD}`}
-                      >
-                        Client Balance
-                      </TableHead>
-                      <TableHead className="font-semibold whitespace-nowrap">
-                        Payment
-                      </TableHead>
-                      <TableHead className="font-semibold text-right whitespace-nowrap">
-                        Comm. Released
-                      </TableHead>
-                      <TableHead className="font-semibold text-right whitespace-nowrap">
-                        Unreleased Comm.
-                      </TableHead>
-                      <TableHead
-                        className={`font-semibold text-right whitespace-nowrap ${AMOUNT_PAD}`}
-                      >
-                        Company Gross Income
-                      </TableHead>
-                      <TableHead className="font-semibold whitespace-nowrap">
-                        Actions
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {paginated.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={12} className="text-center py-12">
-                          <div className="flex flex-col items-center gap-2">
-                            <FileSignature className="h-12 w-12 text-muted-foreground/50" />
-                            {contracts.length > 0 ? (
-                              <>
-                                <p className="text-muted-foreground font-medium">
-                                  No matching contracts
-                                </p>
-                                <p className="text-sm text-muted-foreground">
-                                  Try a different search or service filter.
-                                </p>
-                              </>
-                            ) : (
-                              <>
-                                <p className="text-muted-foreground font-medium">
-                                  No contracts yet
-                                </p>
-                                <p className="text-sm text-muted-foreground">
-                                  Click Add Contract to create the first one.
-                                </p>
-                              </>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      paginated.map((contract) => {
-                        const computed = getComputed(contract);
-                        return (
-                          <TableRow
-                            key={contract.id}
-                            onClick={() => openContract(contract)}
-                            className="cursor-pointer hover:bg-slate-50/50"
+              <div className="flex flex-col lg:flex-row">
+                {/* Left-side service filter tabs */}
+                <aside className="lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r bg-slate-50/60 p-3 space-y-1">
+                  <FilterTab
+                    label="All"
+                    count={contracts.length}
+                    active={serviceFilter === "All"}
+                    onClick={() => handleServiceFilterChange("All")}
+                  />
+                  {SERVICES.map((service) => (
+                    <FilterTab
+                      key={service}
+                      label={service}
+                      count={serviceCounts[service] ?? 0}
+                      active={serviceFilter === service}
+                      badgeClass={SERVICE_BADGE_CLASSES[service]}
+                      onClick={() => handleServiceFilterChange(service)}
+                    />
+                  ))}
+                </aside>
+
+                {/* min-w-0 lets this flex child shrink so the table scrolls inside it */}
+                <CardContent className="p-0 overflow-hidden flex-1 min-w-0">
+                  <div className="w-full overflow-x-auto">
+                    <Table className="table-fixed min-w-[1950px]">
+                      <colgroup>
+                        <col className="w-[230px]" />
+                        <col className="w-[230px]" />
+                        <col className="w-[100px]" />
+                        <col className="w-[130px]" />
+                        <col className="w-[150px]" />
+                        <col className="w-[140px]" />
+                        <col className="w-[160px]" />
+                        <col className="w-[170px]" />
+                        <col className="w-[150px]" />
+                        <col className="w-[160px]" />
+                        <col className="w-[200px]" />
+                        <col className="w-[150px]" />
+                      </colgroup>
+                      <TableHeader>
+                        <TableRow className="bg-slate-50 dark:bg-slate-800/50">
+                          <TableHead
+                            className={`font-semibold whitespace-nowrap ${FIRST_COL_PAD}`}
                           >
+                            Client
+                          </TableHead>
+                          <TableHead className="font-semibold whitespace-nowrap">
+                            Service
+                          </TableHead>
+                          <TableHead className="font-semibold whitespace-nowrap">
+                            Term
+                          </TableHead>
+                          <TableHead className="font-semibold whitespace-nowrap">
+                            First Due Date
+                          </TableHead>
+                          <TableHead className="font-semibold text-right whitespace-nowrap">
+                            Contract Value
+                          </TableHead>
+                          <TableHead className="font-semibold text-right whitespace-nowrap">
+                            Total Paid
+                          </TableHead>
+                          <TableHead
+                            className={`font-semibold text-right whitespace-nowrap ${AMOUNT_PAD}`}
+                          >
+                            Client Balance
+                          </TableHead>
+                          <TableHead className="font-semibold whitespace-nowrap">
+                            Payment
+                          </TableHead>
+                          <TableHead className="font-semibold text-right whitespace-nowrap">
+                            Comm. Released
+                          </TableHead>
+                          <TableHead className="font-semibold text-right whitespace-nowrap">
+                            Unreleased Comm.
+                          </TableHead>
+                          <TableHead
+                            className={`font-semibold text-right whitespace-nowrap ${AMOUNT_PAD}`}
+                          >
+                            Company Gross Income
+                          </TableHead>
+                          <TableHead className="font-semibold whitespace-nowrap">
+                            Actions
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {paginated.length === 0 ? (
+                          <TableRow>
                             <TableCell
-                              className={`font-medium ${FIRST_COL_PAD}`}
+                              colSpan={12}
+                              className="text-center py-12"
                             >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div className="h-8 w-8 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
-                                  {contract.client_name
-                                    ?.charAt(0)
-                                    ?.toUpperCase() || "?"}
-                                </div>
-                                <span
-                                  className="truncate"
-                                  title={contract.client_name}
-                                >
-                                  {contract.client_name}
-                                </span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap">
-                              <Badge
-                                variant="outline"
-                                className={
-                                  SERVICE_BADGE_CLASSES[contract.service]
-                                }
-                              >
-                                {contract.service}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-sm whitespace-nowrap">
-                              {contract.term}
-                            </TableCell>
-                            <TableCell className="text-sm whitespace-nowrap">
-                              {formatDate(contract.start_date)}
-                            </TableCell>
-                            <TableCell className="text-sm text-right font-medium whitespace-nowrap tabular-nums">
-                              {formatCurrency(contract.contract_value)}
-                            </TableCell>
-                            <TableCell className="text-sm text-right whitespace-nowrap tabular-nums">
-                              {formatCurrency(contract.received)}
-                            </TableCell>
-                            <TableCell
-                              className={`text-sm text-right whitespace-nowrap tabular-nums ${AMOUNT_PAD}`}
-                            >
-                              {formatCurrency(computed.clientBalance)}
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap">
-                              <PaymentCell
-                                summary={paymentById.get(contract.id)}
-                                today={today}
-                              />
-                            </TableCell>
-                            <TableCell className="text-sm text-right whitespace-nowrap tabular-nums">
-                              {formatCurrency(computed.commReleased)}
-                            </TableCell>
-                            <TableCell className="text-sm text-right whitespace-nowrap tabular-nums">
-                              {formatCurrency(computed.unreleasedComm)}
-                            </TableCell>
-                            <TableCell
-                              className={`text-sm text-right font-medium whitespace-nowrap tabular-nums ${AMOUNT_PAD}`}
-                            >
-                              {formatCurrency(computed.companyGrossIncome)}
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap">
-                              {/* stopPropagation so the buttons don't also trigger the row click */}
-                              <div
-                                className="flex items-center gap-2"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => openContract(contract)}
-                                  className="border border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                                  title="Open contract"
-                                >
-                                  <Eye className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => openEditDialog(contract)}
-                                  className="border-2 border-slate-200 hover:bg-slate-50"
-                                  title="Edit contract"
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => {
-                                    setRecordToDelete(contract);
-                                    setDeleteDialogOpen(true);
-                                  }}
-                                  className="border-2 border-red-200 hover:bg-red-50 hover:text-red-700"
-                                  title="Delete contract"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
+                              <div className="flex flex-col items-center gap-2">
+                                <FileSignature className="h-12 w-12 text-muted-foreground/50" />
+                                {contracts.length > 0 ? (
+                                  <>
+                                    <p className="text-muted-foreground font-medium">
+                                      No matching contracts
+                                    </p>
+                                    <p className="text-sm text-muted-foreground">
+                                      Try a different search or service filter.
+                                    </p>
+                                  </>
+                                ) : (
+                                  <>
+                                    <p className="text-muted-foreground font-medium">
+                                      No contracts yet
+                                    </p>
+                                    <p className="text-sm text-muted-foreground">
+                                      Click Add Contract to create the first
+                                      one.
+                                    </p>
+                                  </>
+                                )}
                               </div>
                             </TableCell>
                           </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
+                        ) : (
+                          paginated.map((contract) => {
+                            const computed = getComputed(contract);
+                            return (
+                              <TableRow
+                                key={contract.id}
+                                onClick={() => openContract(contract)}
+                                className="cursor-pointer hover:bg-slate-50/50"
+                              >
+                                <TableCell
+                                  className={`font-medium ${FIRST_COL_PAD}`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <div className="h-8 w-8 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">
+                                      {contract.client_name
+                                        ?.charAt(0)
+                                        ?.toUpperCase() || "?"}
+                                    </div>
+                                    <span
+                                      className="truncate"
+                                      title={contract.client_name}
+                                    >
+                                      {contract.client_name}
+                                    </span>
+                                  </div>
+                                </TableCell>
+                                <TableCell className="whitespace-nowrap">
+                                  <Badge
+                                    variant="outline"
+                                    className={
+                                      SERVICE_BADGE_CLASSES[contract.service]
+                                    }
+                                  >
+                                    {contract.service}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-sm whitespace-nowrap">
+                                  {contract.term}
+                                </TableCell>
+                                <TableCell className="text-sm whitespace-nowrap">
+                                  {formatDate(contract.start_date)}
+                                </TableCell>
+                                <TableCell className="text-sm text-right font-medium whitespace-nowrap tabular-nums">
+                                  {formatCurrency(contract.contract_value)}
+                                </TableCell>
+                                <TableCell className="text-sm text-right whitespace-nowrap tabular-nums">
+                                  {formatCurrency(contract.received)}
+                                </TableCell>
+                                <TableCell
+                                  className={`text-sm text-right whitespace-nowrap tabular-nums ${AMOUNT_PAD}`}
+                                >
+                                  {formatCurrency(computed.clientBalance)}
+                                </TableCell>
+                                <TableCell className="whitespace-nowrap">
+                                  <PaymentCell
+                                    summary={paymentById.get(contract.id)}
+                                    today={today}
+                                  />
+                                </TableCell>
+                                <TableCell className="text-sm text-right whitespace-nowrap tabular-nums">
+                                  {formatCurrency(computed.commReleased)}
+                                </TableCell>
+                                <TableCell className="text-sm text-right whitespace-nowrap tabular-nums">
+                                  {formatCurrency(computed.unreleasedComm)}
+                                </TableCell>
+                                <TableCell
+                                  className={`text-sm text-right font-medium whitespace-nowrap tabular-nums ${AMOUNT_PAD}`}
+                                >
+                                  {formatCurrency(computed.companyGrossIncome)}
+                                </TableCell>
+                                <TableCell className="whitespace-nowrap">
+                                  {/* stopPropagation so the buttons don't also trigger the row click */}
+                                  <div
+                                    className="flex items-center gap-2"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => openContract(contract)}
+                                      className="border border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                                      title="Open contract"
+                                    >
+                                      <Eye className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => openEditDialog(contract)}
+                                      className="border-2 border-slate-200 hover:bg-slate-50"
+                                      title="Edit contract"
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setRecordToDelete(contract);
+                                        setDeleteDialogOpen(true);
+                                      }}
+                                      className="border-2 border-red-200 hover:bg-red-50 hover:text-red-700"
+                                      title="Delete contract"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })
+                        )}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </CardContent>
               </div>
-            </CardContent>
-          </div>
-        </Card>
+            </Card>
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex justify-center items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-              disabled={currentPage === 1}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <div className="text-sm font-medium">
-              Page {currentPage} of {totalPages}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-              disabled={currentPage === totalPages}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div className="flex justify-center items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+                  disabled={currentPage === 1}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <div className="text-sm font-medium">
+                  Page {currentPage} of {totalPages}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setCurrentPage((p) => Math.min(p + 1, totalPages))
+                  }
+                  disabled={currentPage === totalPages}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </div>
 
