@@ -66,6 +66,7 @@ import {
   updateDcLabel,
   uploadDcProof,
 } from "@/lib/dues-collections-api";
+import DuesCollectionsLogs from "@/components/admin/dues-collections-logs";
 
 type EntryForm = {
   label_id: number | "";
@@ -420,6 +421,7 @@ export default function DuesCollectionsPage() {
   const [saving, setSaving] = useState(false);
 
   const [view, setView] = useState<ViewKey>("calendar");
+  const [pageTab, setPageTab] = useState<"records" | "logs">("records");
   const [month, setMonth] = useState(startOfMonth(new Date()));
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [panelOpen, setPanelOpen] = useState(true);
@@ -1702,925 +1704,1000 @@ export default function DuesCollectionsPage() {
         </div>
       </header>
 
-      {/* Totals */}
-      <Card className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="grid flex-1 gap-3 sm:grid-cols-2">
-            {SECTIONS.map((section) => {
-              const meta = SECTION_META[section];
-              const excluded =
-                scopeInfo.section !== null && scopeInfo.section !== section;
-              const Icon = section === "dues" ? ArrowUpRight : ArrowDownLeft;
-
-              return (
-                <div
-                  key={section}
-                  className="flex items-center gap-3 rounded-xl border border-slate-200 p-4"
-                >
-                  <span
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${meta.style.chip}`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-slate-500">
-                      {meta.totalLabel} · {periodText}
-                    </p>
-                    <p className="truncate text-2xl font-bold tabular-nums text-slate-900">
-                      {excluded ? "—" : money(totals[section].amount)}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {excluded
-                        ? "Not in this selection"
-                        : `${totals[section].count} open ${totals[section].count === 1 ? "entry" : "entries"}${totals[section].overdue > 0 ? ` · ${money(totals[section].overdue)} overdue` : ""}`}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex w-full flex-col gap-3 sm:flex-row lg:w-[34rem]">
-            <div className="w-full sm:w-1/2">
-              <Field label="Due">
-                <select
-                  className={selectClass}
-                  value={totalsPeriod}
-                  onChange={(event) =>
-                    setTotalsPeriod(
-                      event.target.value as "month" | "30d" | "all",
-                    )
-                  }
-                >
-                  <option value="month">This month (incl. overdue)</option>
-                  <option value="30d">Next 30 days (incl. overdue)</option>
-                  <option value="all">All upcoming</option>
-                </select>
-              </Field>
-            </div>
-            <div className="w-full sm:w-1/2">
-              <Field label="Totals for">
-                <select
-                  className={selectClass}
-                  value={totalsScope}
-                  onChange={(event) => setTotalsScope(event.target.value)}
-                >
-                  <option value="all">All categories</option>
-                  <option value="section:dues">All Dues</option>
-                  <option value="section:collections">All Collections</option>
-                  {ALL_SECTIONS.map((section) => (
-                    <optgroup key={section} label={SECTION_META[section].name}>
-                      {treeOrder
-                        .filter(({ label }) => label.section === section)
-                        .map(({ label, depth }) => (
-                          <option key={label.id} value={`label:${label.id}`}>
-                            {optionText(depth, label.name)}
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </Field>
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {/* Toolbar */}
-      <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="space-y-3 border-b border-slate-100 p-4 sm:p-5">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center">
-            <div
-              aria-label="Calendar view"
-              className="inline-flex shrink-0 self-start rounded-lg bg-slate-50 p-1"
-              role="tablist"
-              style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}
+      {/* Page tabs */}
+      <div className="rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
+        <div className="flex gap-1">
+          {(
+            [
+              ["records", "Dues & Collections"],
+              ["logs", "Logs"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              className={`-mb-px border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                pageTab === key
+                  ? "border-blue-600 text-blue-600"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+              type="button"
+              onClick={() => setPageTab(key)}
             >
-              {(
-                [
-                  ["calendar", "Month", CalendarDays],
-                  ["list", "List", List],
-                  ["pending", "Pending", ClipboardList],
-                  ["ledger", "Ledger", BookOpen],
-                ] as const
-              ).map(([key, label, Icon]) => (
-                <button
-                  key={key}
-                  aria-selected={view === key}
-                  className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${view === key ? "bg-white text-cyan-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
-                  role="tab"
-                  style={TAB_STYLE}
-                  type="button"
-                  onClick={() => setView(key)}
-                >
-                  <Icon className="h-4 w-4" /> {label}
-                </button>
-              ))}
-            </div>
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <Input
-                aria-label="Search entries"
-                className="pl-9"
-                placeholder="Search by particulars, label or amount"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                aria-controls="dc-filters"
-                aria-expanded={filtersOpen}
-                variant="outline"
-                onClick={() => setFiltersOpen((open) => !open)}
-              >
-                <SlidersHorizontal className="h-4 w-4" /> Filters
-                {activeFilterCount > 0 && (
-                  <span className="ml-1 rounded-full bg-cyan-700 px-1.5 text-xs font-semibold text-white">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </Button>
-              <Button
-                aria-pressed={panelOpen}
-                variant="outline"
-                onClick={() => setPanelOpen((open) => !open)}
-              >
-                <PanelRight className="h-4 w-4" /> Labels
-              </Button>
-              {(activeFilterCount > 0 || search || hiddenIds.size > 0) && (
-                <Button variant="ghost" onClick={clearFilters}>
-                  Clear
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {filtersOpen && (
-            <div
-              className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-3"
-              id="dc-filters"
-            >
-              <Field label="Status">
-                <select
-                  className={selectClass}
-                  value={statusFilter}
-                  onChange={(event) =>
-                    setStatusFilter(event.target.value as StatusFilter)
-                  }
-                >
-                  <option value="all">All</option>
-                  <option value="open">Open (unpaid / uncollected)</option>
-                  <option value="settled">Done (paid / collected)</option>
-                </select>
-              </Field>
-              <Field label="Due from">
-                <Input
-                  type="date"
-                  value={fromFilter}
-                  onChange={(event) => setFromFilter(event.target.value)}
-                />
-              </Field>
-              <Field label="Due to">
-                <Input
-                  min={fromFilter || undefined}
-                  type="date"
-                  value={toFilter}
-                  onChange={(event) => setToFilter(event.target.value)}
-                />
-              </Field>
-            </div>
-          )}
+              {label}
+            </button>
+          ))}
         </div>
+      </div>
 
-        <div
-          className={`grid items-start gap-6 ${panelOpen ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""}`}
-        >
-          {view === "pending" ? (
-            /* ───────── PENDING PANEL (spreadsheet look, image 1) ───────── */
-            <div className="min-w-0 space-y-6 overflow-x-auto p-4">
-              <div
-                className="flex flex-wrap items-center gap-3 bg-slate-200 px-3 py-2"
-                style={{ border: SHEET_BORDER, minWidth: 560 }}
-              >
-                <span className="min-w-0 flex-1 text-center text-lg font-bold uppercase">
-                  {pendingTitle}
-                </span>
-                <select
-                  aria-label="Show"
-                  className="h-8 rounded-md border border-input bg-white px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
-                  value={pendingSection}
-                  onChange={(event) =>
-                    setPendingSection(event.target.value as PendingSection)
-                  }
-                >
-                  <option value="dues">Dues</option>
-                  <option value="collections">Collections</option>
-                  <option value="all">Both</option>
-                </select>
-                <select
-                  aria-label="Due range"
-                  className="h-8 rounded-md border border-input bg-white px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
-                  value={pendingRange}
-                  onChange={(event) =>
-                    setPendingRange(event.target.value as "due" | "30d" | "all")
-                  }
-                >
-                  <option value="due">Due &amp; overdue</option>
-                  <option value="30d">Next 30 days</option>
-                  <option value="all">All upcoming</option>
-                </select>
-                <label className="flex items-center gap-2 text-xs text-slate-600">
-                  <input
-                    checked={showCleared}
-                    className="h-4 w-4 accent-cyan-700"
-                    type="checkbox"
-                    onChange={(event) => setShowCleared(event.target.checked)}
-                  />
-                  Show cleared
-                </label>
-                <span className="text-sm font-bold tabular-nums">
-                  {plain(pendingGrandTotal)}
-                </span>
-              </div>
-
-              {loading ? (
-                <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading entries
-                </div>
-              ) : pendingGroups.length === 0 ? (
-                <p className="p-10 text-center text-sm text-slate-500">
-                  No groups to show. Add a label under Dues or Collections
-                  first.
-                </p>
-              ) : (
-                pendingGroups.map(({ label, rows, total }) => {
-                  const blanks = Math.max(0, 2 - rows.length); // blank rows like the sheet
-                  const doneWord =
-                    SECTION_META[label.section].doneLabel.toLowerCase();
+      {pageTab === "logs" ? (
+        <DuesCollectionsLogs />
+      ) : (
+        <>
+          {/* Totals */}
+          <Card className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                {SECTIONS.map((section) => {
+                  const meta = SECTION_META[section];
+                  const excluded =
+                    scopeInfo.section !== null && scopeInfo.section !== section;
+                  const Icon =
+                    section === "dues" ? ArrowUpRight : ArrowDownLeft;
 
                   return (
+                    <div
+                      key={section}
+                      className="flex items-center gap-3 rounded-xl border border-slate-200 p-4"
+                    >
+                      <span
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${meta.style.chip}`}
+                      >
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-slate-500">
+                          {meta.totalLabel} · {periodText}
+                        </p>
+                        <p className="truncate text-2xl font-bold tabular-nums text-slate-900">
+                          {excluded ? "—" : money(totals[section].amount)}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {excluded
+                            ? "Not in this selection"
+                            : `${totals[section].count} open ${totals[section].count === 1 ? "entry" : "entries"}${totals[section].overdue > 0 ? ` · ${money(totals[section].overdue)} overdue` : ""}`}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex w-full flex-col gap-3 sm:flex-row lg:w-[34rem]">
+                <div className="w-full sm:w-1/2">
+                  <Field label="Due">
+                    <select
+                      className={selectClass}
+                      value={totalsPeriod}
+                      onChange={(event) =>
+                        setTotalsPeriod(
+                          event.target.value as "month" | "30d" | "all",
+                        )
+                      }
+                    >
+                      <option value="month">This month (incl. overdue)</option>
+                      <option value="30d">Next 30 days (incl. overdue)</option>
+                      <option value="all">All upcoming</option>
+                    </select>
+                  </Field>
+                </div>
+                <div className="w-full sm:w-1/2">
+                  <Field label="Totals for">
+                    <select
+                      className={selectClass}
+                      value={totalsScope}
+                      onChange={(event) => setTotalsScope(event.target.value)}
+                    >
+                      <option value="all">All categories</option>
+                      <option value="section:dues">All Dues</option>
+                      <option value="section:collections">
+                        All Collections
+                      </option>
+                      {ALL_SECTIONS.map((section) => (
+                        <optgroup
+                          key={section}
+                          label={SECTION_META[section].name}
+                        >
+                          {treeOrder
+                            .filter(({ label }) => label.section === section)
+                            .map(({ label, depth }) => (
+                              <option
+                                key={label.id}
+                                value={`label:${label.id}`}
+                              >
+                                {optionText(depth, label.name)}
+                              </option>
+                            ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Toolbar */}
+          <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="space-y-3 border-b border-slate-100 p-4 sm:p-5">
+              <div className="flex flex-col gap-3 md:flex-row md:items-center">
+                <div
+                  aria-label="Calendar view"
+                  className="inline-flex shrink-0 self-start rounded-lg bg-slate-50 p-1"
+                  role="tablist"
+                  style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}
+                >
+                  {(
+                    [
+                      ["calendar", "Month", CalendarDays],
+                      ["list", "List", List],
+                      ["pending", "Pending", ClipboardList],
+                      ["ledger", "Ledger", BookOpen],
+                    ] as const
+                  ).map(([key, label, Icon]) => (
+                    <button
+                      key={key}
+                      aria-selected={view === key}
+                      className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${view === key ? "bg-white text-cyan-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                      role="tab"
+                      style={TAB_STYLE}
+                      type="button"
+                      onClick={() => setView(key)}
+                    >
+                      <Icon className="h-4 w-4" /> {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Input
+                    aria-label="Search entries"
+                    className="pl-9"
+                    placeholder="Search by particulars, label or amount"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    aria-controls="dc-filters"
+                    aria-expanded={filtersOpen}
+                    variant="outline"
+                    onClick={() => setFiltersOpen((open) => !open)}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" /> Filters
+                    {activeFilterCount > 0 && (
+                      <span className="ml-1 rounded-full bg-cyan-700 px-1.5 text-xs font-semibold text-white">
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </Button>
+                  <Button
+                    aria-pressed={panelOpen}
+                    variant="outline"
+                    onClick={() => setPanelOpen((open) => !open)}
+                  >
+                    <PanelRight className="h-4 w-4" /> Labels
+                  </Button>
+                  {(activeFilterCount > 0 || search || hiddenIds.size > 0) && (
+                    <Button variant="ghost" onClick={clearFilters}>
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {filtersOpen && (
+                <div
+                  className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-3"
+                  id="dc-filters"
+                >
+                  <Field label="Status">
+                    <select
+                      className={selectClass}
+                      value={statusFilter}
+                      onChange={(event) =>
+                        setStatusFilter(event.target.value as StatusFilter)
+                      }
+                    >
+                      <option value="all">All</option>
+                      <option value="open">Open (unpaid / uncollected)</option>
+                      <option value="settled">Done (paid / collected)</option>
+                    </select>
+                  </Field>
+                  <Field label="Due from">
+                    <Input
+                      type="date"
+                      value={fromFilter}
+                      onChange={(event) => setFromFilter(event.target.value)}
+                    />
+                  </Field>
+                  <Field label="Due to">
+                    <Input
+                      min={fromFilter || undefined}
+                      type="date"
+                      value={toFilter}
+                      onChange={(event) => setToFilter(event.target.value)}
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
+
+            <div
+              className={`grid items-start gap-6 ${panelOpen ? "xl:grid-cols-[minmax(0,1fr)_340px]" : ""}`}
+            >
+              {view === "pending" ? (
+                /* ───────── PENDING PANEL (spreadsheet look, image 1) ───────── */
+                <div className="min-w-0 space-y-6 overflow-x-auto p-4">
+                  <div
+                    className="flex flex-wrap items-center gap-3 bg-slate-200 px-3 py-2"
+                    style={{ border: SHEET_BORDER, minWidth: 560 }}
+                  >
+                    <span className="min-w-0 flex-1 text-center text-lg font-bold uppercase">
+                      {pendingTitle}
+                    </span>
+                    <select
+                      aria-label="Show"
+                      className="h-8 rounded-md border border-input bg-white px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                      value={pendingSection}
+                      onChange={(event) =>
+                        setPendingSection(event.target.value as PendingSection)
+                      }
+                    >
+                      <option value="dues">Dues</option>
+                      <option value="collections">Collections</option>
+                      <option value="all">Both</option>
+                    </select>
+                    <select
+                      aria-label="Due range"
+                      className="h-8 rounded-md border border-input bg-white px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                      value={pendingRange}
+                      onChange={(event) =>
+                        setPendingRange(
+                          event.target.value as "due" | "30d" | "all",
+                        )
+                      }
+                    >
+                      <option value="due">Due &amp; overdue</option>
+                      <option value="30d">Next 30 days</option>
+                      <option value="all">All upcoming</option>
+                    </select>
+                    <label className="flex items-center gap-2 text-xs text-slate-600">
+                      <input
+                        checked={showCleared}
+                        className="h-4 w-4 accent-cyan-700"
+                        type="checkbox"
+                        onChange={(event) =>
+                          setShowCleared(event.target.checked)
+                        }
+                      />
+                      Show cleared
+                    </label>
+                    <span className="text-sm font-bold tabular-nums">
+                      {plain(pendingGrandTotal)}
+                    </span>
+                  </div>
+
+                  {loading ? (
+                    <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading
+                      entries
+                    </div>
+                  ) : pendingGroups.length === 0 ? (
+                    <p className="p-10 text-center text-sm text-slate-500">
+                      No groups to show. Add a label under Dues or Collections
+                      first.
+                    </p>
+                  ) : (
+                    pendingGroups.map(({ label, rows, total }) => {
+                      const blanks = Math.max(0, 2 - rows.length); // blank rows like the sheet
+                      const doneWord =
+                        SECTION_META[label.section].doneLabel.toLowerCase();
+
+                      return (
+                        <table
+                          key={label.id}
+                          className="w-full border-collapse text-sm"
+                          style={{ tableLayout: "fixed", minWidth: 560 }}
+                        >
+                          <colgroup>
+                            <col style={{ width: 120 }} />
+                            <col style={{ width: "26%" }} />
+                            <col />
+                            <col style={{ width: "20%" }} />
+                          </colgroup>
+                          <thead>
+                            <tr>
+                              <th />
+                              <th
+                                className={`${CELL} bg-slate-100 text-center font-bold uppercase`}
+                                colSpan={3}
+                              >
+                                {label.name}
+                              </th>
+                            </tr>
+                            <tr className="bg-slate-200">
+                              <th />
+                              <th className={`${CELL} text-center`}>DATE</th>
+                              <th className={`${CELL} text-center`}>
+                                PARTICULARS
+                              </th>
+                              <th className={`${CELL} text-center`}>AMOUNT</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map((e) => (
+                              <tr
+                                key={e.id}
+                                className={
+                                  e.is_settled
+                                    ? "text-slate-400 line-through"
+                                    : ""
+                                }
+                                style={{ height: 29 }}
+                              >
+                                {/* outside the table: tick when paid -> it clears */}
+                                <td className="pr-2 text-right align-middle">
+                                  <label className="inline-flex items-center gap-1.5 text-xs italic text-slate-500 no-underline">
+                                    <input
+                                      checked={e.is_settled}
+                                      className="h-4 w-4 accent-cyan-700"
+                                      disabled={busy}
+                                      type="checkbox"
+                                      onChange={() => void toggleSettled(e)}
+                                    />
+                                    <span style={{ textDecoration: "none" }}>
+                                      {e.is_settled
+                                        ? `${doneWord}`
+                                        : `${doneWord}?`}
+                                    </span>
+                                  </label>
+                                </td>
+                                <td
+                                  className={`${CELL} ${isOverdue(e) ? "font-medium text-rose-600" : ""}`}
+                                >
+                                  {longDay(e.due_date)}
+                                </td>
+                                <td className={`${CELL} truncate`}>
+                                  <button
+                                    className="w-full truncate text-left hover:underline"
+                                    title={pathText(e.label_id)}
+                                    type="button"
+                                    onClick={() => setSelectedId(e.id)}
+                                  >
+                                    {e.particulars}
+                                  </button>
+                                </td>
+                                <td
+                                  className={`${CELL} text-right tabular-nums`}
+                                >
+                                  {plain(e.amount)}
+                                </td>
+                              </tr>
+                            ))}
+                            {Array.from({ length: blanks }).map((_, i) => (
+                              <tr key={`blank-${i}`} style={{ height: 29 }}>
+                                <td />
+                                <td className={CELL} />
+                                <td className={CELL} />
+                                <td className={CELL} />
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="bg-slate-200 font-bold">
+                              <td />
+                              <td className={`${CELL} text-right`} colSpan={2}>
+                                TOTAL
+                              </td>
+                              <td className={`${CELL} text-right tabular-nums`}>
+                                {plain(total)}
+                              </td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      );
+                    })
+                  )}
+                </div>
+              ) : view === "ledger" ? (
+                /* ───────── LEDGER PANEL (spreadsheet look, image 2) ───────── */
+                <div className="min-w-0 space-y-4 overflow-x-auto p-4">
+                  <div className="max-w-md" style={{ minWidth: 260 }}>
+                    <Field label="Ledger for">
+                      <select
+                        className={selectClass}
+                        value={ledgerId != null ? String(ledgerId) : ""}
+                        onChange={(event) =>
+                          setLedgerLabelId(
+                            event.target.value
+                              ? Number(event.target.value)
+                              : "",
+                          )
+                        }
+                      >
+                        {ledgerId == null && (
+                          <option value="">Select a label</option>
+                        )}
+                        {renderLabelOptions()}
+                      </select>
+                    </Field>
+                  </div>
+
+                  {loading ? (
+                    <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading
+                      entries
+                    </div>
+                  ) : !ledger ? (
+                    <p className="p-10 text-center text-sm text-slate-500">
+                      Pick a label to see its ledger.
+                    </p>
+                  ) : (
                     <table
-                      key={label.id}
                       className="w-full border-collapse text-sm"
-                      style={{ tableLayout: "fixed", minWidth: 560 }}
+                      style={{ tableLayout: "fixed", minWidth: 700 }}
                     >
                       <colgroup>
-                        <col style={{ width: 120 }} />
-                        <col style={{ width: "26%" }} />
+                        <col style={{ width: "17%" }} />
                         <col />
-                        <col style={{ width: "20%" }} />
+                        <col style={{ width: "15%" }} />
+                        <col style={{ width: "15%" }} />
+                        <col style={{ width: "17%" }} />
                       </colgroup>
                       <thead>
                         <tr>
-                          <th />
                           <th
-                            className={`${CELL} bg-slate-100 text-center font-bold uppercase`}
-                            colSpan={3}
+                            className={`${CELL} bg-slate-200 text-center font-bold`}
+                            colSpan={5}
                           >
-                            {label.name}
+                            {ledger.label.name}
                           </th>
                         </tr>
-                        <tr className="bg-slate-200">
-                          <th />
+                        <tr>
+                          <th
+                            className={`${CELL} bg-slate-400 text-center font-bold uppercase text-slate-900`}
+                            colSpan={5}
+                          >
+                            {pathText(ledger.label.id)}
+                          </th>
+                        </tr>
+                        <tr className="bg-white">
+                          <td className={`${CELL} text-right tabular-nums`}>
+                            ₱{plain(ledger.baseAmount)}
+                          </td>
+                          <td className={`${CELL} italic`}>
+                            {ledger.repeatText}
+                          </td>
+                          <td
+                            className={`${CELL} text-center font-bold`}
+                            colSpan={2}
+                          >
+                            RUNNING BALANCE
+                          </td>
+                          <td
+                            className={`${CELL} text-right font-bold tabular-nums ${ledger.balance < 0 ? "text-rose-700" : ""}`}
+                          >
+                            {sheetNum(ledger.balance)}
+                          </td>
+                        </tr>
+                        <tr className="bg-white font-bold">
                           <th className={`${CELL} text-center`}>DATE</th>
                           <th className={`${CELL} text-center`}>PARTICULARS</th>
-                          <th className={`${CELL} text-center`}>AMOUNT</th>
+                          <th
+                            className={`${CELL} text-center`}
+                            style={{ backgroundColor: "#fde047" }}
+                          >
+                            DEPOSIT
+                          </th>
+                          <th
+                            className={`${CELL} text-center`}
+                            style={{
+                              backgroundColor: "#ef4444",
+                              color: "#fff",
+                            }}
+                          >
+                            WITHDRAWAL
+                          </th>
+                          <th
+                            className={`${CELL} text-center`}
+                            style={{
+                              backgroundColor: "#22c55e",
+                              color: "#fff",
+                            }}
+                          >
+                            OUTS. BALANCE
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
-                        {rows.map((e) => (
-                          <tr
-                            key={e.id}
-                            className={
-                              e.is_settled ? "text-slate-400 line-through" : ""
-                            }
-                            style={{ height: 29 }}
-                          >
-                            {/* outside the table: tick when paid -> it clears */}
-                            <td className="pr-2 text-right align-middle">
-                              <label className="inline-flex items-center gap-1.5 text-xs italic text-slate-500 no-underline">
-                                <input
-                                  checked={e.is_settled}
-                                  className="h-4 w-4 accent-cyan-700"
-                                  disabled={busy}
-                                  type="checkbox"
-                                  onChange={() => void toggleSettled(e)}
-                                />
-                                <span style={{ textDecoration: "none" }}>
-                                  {e.is_settled
-                                    ? `${doneWord}`
-                                    : `${doneWord}?`}
-                                </span>
-                              </label>
+                        {ledger.firstDue && (
+                          <tr className="bg-slate-300 font-bold">
+                            <td className={CELL} />
+                            <td className={CELL}>
+                              Start date: {longDay(ledger.firstDue)}
                             </td>
+                            <td className={`${CELL} text-center`} colSpan={3}>
+                              STARTING FUND
+                            </td>
+                          </tr>
+                        )}
+                        {ledger.empty && (
+                          <tr>
                             <td
-                              className={`${CELL} ${isOverdue(e) ? "font-medium text-rose-600" : ""}`}
+                              className={`${CELL} py-6 text-center text-slate-500`}
+                              colSpan={5}
                             >
-                              {longDay(e.due_date)}
+                              No entries for this label yet.
                             </td>
-                            <td className={`${CELL} truncate`}>
-                              <button
-                                className="w-full truncate text-left hover:underline"
-                                title={pathText(e.label_id)}
-                                type="button"
-                                onClick={() => setSelectedId(e.id)}
+                          </tr>
+                        )}
+                        {ledger.lines.map((line) => {
+                          const isCharge = line.kind === "charge";
+                          const lineEntry = entries.find(
+                            (e) => e.id === line.entryId,
+                          );
+
+                          return (
+                            <tr
+                              key={line.key}
+                              className={
+                                isCharge ? "bg-slate-200 font-bold" : "bg-white"
+                              }
+                              style={{ height: 29 }}
+                            >
+                              <td className={CELL}>{line.date}</td>
+                              <td className={`${CELL} truncate`}>
+                                <button
+                                  className={`w-full truncate text-left hover:underline ${line.kind === "due" ? "italic" : ""}`}
+                                  type="button"
+                                  onClick={() => setSelectedId(line.entryId)}
+                                >
+                                  {line.text}
+                                </button>
+                              </td>
+                              <td className={`${CELL} text-right tabular-nums`}>
+                                {line.kind === "due" && lineEntry ? (
+                                  <DepositInput
+                                    amount={Number(lineEntry.amount) || 0}
+                                    disabled={busy}
+                                    onPay={() => void toggleSettled(lineEntry)}
+                                  />
+                                ) : line.kind === "payment" && lineEntry ? (
+                                  <span className="inline-flex items-center justify-end gap-2">
+                                    <button
+                                      className="text-xs font-normal text-slate-400 hover:text-rose-600 hover:underline"
+                                      disabled={busy}
+                                      title="Undo this payment"
+                                      type="button"
+                                      onClick={() =>
+                                        void toggleSettled(lineEntry)
+                                      }
+                                    >
+                                      undo
+                                    </button>
+                                    {plain(line.deposit)}
+                                  </span>
+                                ) : (
+                                  ""
+                                )}
+                              </td>
+                              <td className={`${CELL} text-right tabular-nums`}>
+                                {line.withdrawal ? plain(line.withdrawal) : ""}
+                              </td>
+                              <td
+                                className={`${CELL} text-right tabular-nums ${line.balance < 0 ? "text-rose-700" : ""}`}
                               >
-                                {e.particulars}
-                              </button>
-                            </td>
-                            <td className={`${CELL} text-right tabular-nums`}>
-                              {plain(e.amount)}
-                            </td>
-                          </tr>
-                        ))}
-                        {Array.from({ length: blanks }).map((_, i) => (
-                          <tr key={`blank-${i}`} style={{ height: 29 }}>
-                            <td />
-                            <td className={CELL} />
-                            <td className={CELL} />
-                            <td className={CELL} />
-                          </tr>
-                        ))}
+                                {sheetNum(line.balance)}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                       <tfoot>
-                        <tr className="bg-slate-200 font-bold">
-                          <td />
-                          <td className={`${CELL} text-right`} colSpan={2}>
-                            TOTAL
+                        <tr className="font-bold">
+                          <td colSpan={2} />
+                          <td className={`${CELL} text-right tabular-nums`}>
+                            {plain(ledger.deposits)}
                           </td>
                           <td className={`${CELL} text-right tabular-nums`}>
-                            {plain(total)}
+                            {plain(ledger.withdrawals)}
+                          </td>
+                          <td
+                            className={`${CELL} text-right tabular-nums ${ledger.balance < 0 ? "text-rose-700" : ""}`}
+                          >
+                            {sheetNum(ledger.balance)}
                           </td>
                         </tr>
                       </tfoot>
                     </table>
-                  );
-                })
-              )}
-            </div>
-          ) : view === "ledger" ? (
-            /* ───────── LEDGER PANEL (spreadsheet look, image 2) ───────── */
-            <div className="min-w-0 space-y-4 overflow-x-auto p-4">
-              <div className="max-w-md" style={{ minWidth: 260 }}>
-                <Field label="Ledger for">
-                  <select
-                    className={selectClass}
-                    value={ledgerId != null ? String(ledgerId) : ""}
-                    onChange={(event) =>
-                      setLedgerLabelId(
-                        event.target.value ? Number(event.target.value) : "",
-                      )
-                    }
-                  >
-                    {ledgerId == null && (
-                      <option value="">Select a label</option>
-                    )}
-                    {renderLabelOptions()}
-                  </select>
-                </Field>
-              </div>
-
-              {loading ? (
-                <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading entries
-                </div>
-              ) : !ledger ? (
-                <p className="p-10 text-center text-sm text-slate-500">
-                  Pick a label to see its ledger.
-                </p>
-              ) : (
-                <table
-                  className="w-full border-collapse text-sm"
-                  style={{ tableLayout: "fixed", minWidth: 700 }}
-                >
-                  <colgroup>
-                    <col style={{ width: "17%" }} />
-                    <col />
-                    <col style={{ width: "15%" }} />
-                    <col style={{ width: "15%" }} />
-                    <col style={{ width: "17%" }} />
-                  </colgroup>
-                  <thead>
-                    <tr>
-                      <th
-                        className={`${CELL} bg-slate-200 text-center font-bold`}
-                        colSpan={5}
-                      >
-                        {ledger.label.name}
-                      </th>
-                    </tr>
-                    <tr>
-                      <th
-                        className={`${CELL} bg-slate-400 text-center font-bold uppercase text-slate-900`}
-                        colSpan={5}
-                      >
-                        {pathText(ledger.label.id)}
-                      </th>
-                    </tr>
-                    <tr className="bg-white">
-                      <td className={`${CELL} text-right tabular-nums`}>
-                        ₱{plain(ledger.baseAmount)}
-                      </td>
-                      <td className={`${CELL} italic`}>{ledger.repeatText}</td>
-                      <td
-                        className={`${CELL} text-center font-bold`}
-                        colSpan={2}
-                      >
-                        RUNNING BALANCE
-                      </td>
-                      <td
-                        className={`${CELL} text-right font-bold tabular-nums ${ledger.balance < 0 ? "text-rose-700" : ""}`}
-                      >
-                        {sheetNum(ledger.balance)}
-                      </td>
-                    </tr>
-                    <tr className="bg-white font-bold">
-                      <th className={`${CELL} text-center`}>DATE</th>
-                      <th className={`${CELL} text-center`}>PARTICULARS</th>
-                      <th
-                        className={`${CELL} text-center`}
-                        style={{ backgroundColor: "#fde047" }}
-                      >
-                        DEPOSIT
-                      </th>
-                      <th
-                        className={`${CELL} text-center`}
-                        style={{ backgroundColor: "#ef4444", color: "#fff" }}
-                      >
-                        WITHDRAWAL
-                      </th>
-                      <th
-                        className={`${CELL} text-center`}
-                        style={{ backgroundColor: "#22c55e", color: "#fff" }}
-                      >
-                        OUTS. BALANCE
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ledger.firstDue && (
-                      <tr className="bg-slate-300 font-bold">
-                        <td className={CELL} />
-                        <td className={CELL}>
-                          Start date: {longDay(ledger.firstDue)}
-                        </td>
-                        <td className={`${CELL} text-center`} colSpan={3}>
-                          STARTING FUND
-                        </td>
-                      </tr>
-                    )}
-                    {ledger.empty && (
-                      <tr>
-                        <td
-                          className={`${CELL} py-6 text-center text-slate-500`}
-                          colSpan={5}
-                        >
-                          No entries for this label yet.
-                        </td>
-                      </tr>
-                    )}
-                    {ledger.lines.map((line) => {
-                      const isCharge = line.kind === "charge";
-                      const lineEntry = entries.find(
-                        (e) => e.id === line.entryId,
-                      );
-
-                      return (
-                        <tr
-                          key={line.key}
-                          className={
-                            isCharge ? "bg-slate-200 font-bold" : "bg-white"
-                          }
-                          style={{ height: 29 }}
-                        >
-                          <td className={CELL}>{line.date}</td>
-                          <td className={`${CELL} truncate`}>
-                            <button
-                              className={`w-full truncate text-left hover:underline ${line.kind === "due" ? "italic" : ""}`}
-                              type="button"
-                              onClick={() => setSelectedId(line.entryId)}
-                            >
-                              {line.text}
-                            </button>
-                          </td>
-                          <td className={`${CELL} text-right tabular-nums`}>
-                            {line.kind === "due" && lineEntry ? (
-                              <DepositInput
-                                amount={Number(lineEntry.amount) || 0}
-                                disabled={busy}
-                                onPay={() => void toggleSettled(lineEntry)}
-                              />
-                            ) : line.kind === "payment" && lineEntry ? (
-                              <span className="inline-flex items-center justify-end gap-2">
-                                <button
-                                  className="text-xs font-normal text-slate-400 hover:text-rose-600 hover:underline"
-                                  disabled={busy}
-                                  title="Undo this payment"
-                                  type="button"
-                                  onClick={() => void toggleSettled(lineEntry)}
-                                >
-                                  undo
-                                </button>
-                                {plain(line.deposit)}
-                              </span>
-                            ) : (
-                              ""
-                            )}
-                          </td>
-                          <td className={`${CELL} text-right tabular-nums`}>
-                            {line.withdrawal ? plain(line.withdrawal) : ""}
-                          </td>
-                          <td
-                            className={`${CELL} text-right tabular-nums ${line.balance < 0 ? "text-rose-700" : ""}`}
-                          >
-                            {sheetNum(line.balance)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="font-bold">
-                      <td colSpan={2} />
-                      <td className={`${CELL} text-right tabular-nums`}>
-                        {plain(ledger.deposits)}
-                      </td>
-                      <td className={`${CELL} text-right tabular-nums`}>
-                        {plain(ledger.withdrawals)}
-                      </td>
-                      <td
-                        className={`${CELL} text-right tabular-nums ${ledger.balance < 0 ? "text-rose-700" : ""}`}
-                      >
-                        {sheetNum(ledger.balance)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              )}
-              <p className="text-xs text-slate-500">
-                Withdrawal = what is due. Deposit = what was paid (recorded when
-                you tick the entry as paid). Outstanding balance in parentheses
-                means still owed.
-              </p>
-            </div>
-          ) : view === "calendar" ? (
-            /* ───────── MONTH PANEL ───────── */
-            <div className="min-w-0 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {format(month, "MMMM yyyy")}
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  <Button size="sm" variant="outline" onClick={goToday}>
-                    Today
-                  </Button>
-                  <Button
-                    aria-label="Previous month"
-                    size="icon"
-                    variant="outline"
-                    onClick={goPrev}
-                  >
-                    <ChevronLeft />
-                  </Button>
-                  <Button
-                    aria-label="Next month"
-                    size="icon"
-                    variant="outline"
-                    onClick={goNext}
-                  >
-                    <ChevronRight />
-                  </Button>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <div className="min-w-[640px]">
-                  <div
-                    className="border-b border-slate-200 bg-slate-50/70"
-                    style={GRID_7}
-                  >
-                    {WEEKDAYS.map((day) => (
-                      <div
-                        key={day}
-                        className="py-2 text-center text-xs font-medium text-slate-500"
-                      >
-                        {day}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="divide-y divide-slate-200">
-                    {weeks.map((week, weekIndex) => (
-                      <div key={weekIndex} style={GRID_7}>
-                        {week.map((day) => dayCell(day, 128, MAX_PER_DAY))}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              {loading && (
-                <div className="flex items-center justify-center gap-2 border-t border-slate-100 p-6 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading entries
-                </div>
-              )}
-              {!loading && filteredEntries.length === 0 && (
-                <p className="border-t border-slate-100 p-6 text-center text-sm text-slate-500">
-                  No entries match these filters.
-                </p>
-              )}
-            </div>
-          ) : (
-            /* ───────── LIST PANEL ───────── */
-            <div className="min-w-0 overflow-hidden">
-              <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-                <h2 className="font-semibold text-slate-900">
-                  Entries{" "}
-                  <span className="font-normal text-slate-500">
-                    ({filteredEntries.length})
-                  </span>
-                </h2>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSortAscending((current) => !current)}
-                >
-                  Due date: {sortAscending ? "earliest first" : "latest first"}
-                </Button>
-              </div>
-
-              {loading ? (
-                <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading entries
-                </div>
-              ) : visibleEntries.length === 0 ? (
-                <div className="px-4 py-14 text-center">
-                  <p className="font-medium text-slate-900">No entries found</p>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Try a different search, or add a new entry.
+                  )}
+                  <p className="text-xs text-slate-500">
+                    Withdrawal = what is due. Deposit = what was paid (recorded
+                    when you tick the entry as paid). Outstanding balance in
+                    parentheses means still owed.
                   </p>
-                  {(activeFilterCount > 0 || search || hiddenIds.size > 0) && (
-                    <Button
-                      className="mt-4"
-                      variant="outline"
-                      onClick={clearFilters}
-                    >
-                      Clear filters
-                    </Button>
+                </div>
+              ) : view === "calendar" ? (
+                /* ───────── MONTH PANEL ───────── */
+                <div className="min-w-0 overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                    <h2 className="text-lg font-semibold text-slate-900">
+                      {format(month, "MMMM yyyy")}
+                    </h2>
+                    <div className="flex items-center gap-1.5">
+                      <Button size="sm" variant="outline" onClick={goToday}>
+                        Today
+                      </Button>
+                      <Button
+                        aria-label="Previous month"
+                        size="icon"
+                        variant="outline"
+                        onClick={goPrev}
+                      >
+                        <ChevronLeft />
+                      </Button>
+                      <Button
+                        aria-label="Next month"
+                        size="icon"
+                        variant="outline"
+                        onClick={goNext}
+                      >
+                        <ChevronRight />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <div className="min-w-[640px]">
+                      <div
+                        className="border-b border-slate-200 bg-slate-50/70"
+                        style={GRID_7}
+                      >
+                        {WEEKDAYS.map((day) => (
+                          <div
+                            key={day}
+                            className="py-2 text-center text-xs font-medium text-slate-500"
+                          >
+                            {day}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="divide-y divide-slate-200">
+                        {weeks.map((week, weekIndex) => (
+                          <div key={weekIndex} style={GRID_7}>
+                            {week.map((day) => dayCell(day, 128, MAX_PER_DAY))}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  {loading && (
+                    <div className="flex items-center justify-center gap-2 border-t border-slate-100 p-6 text-sm text-slate-500">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading
+                      entries
+                    </div>
+                  )}
+                  {!loading && filteredEntries.length === 0 && (
+                    <p className="border-t border-slate-100 p-6 text-center text-sm text-slate-500">
+                      No entries match these filters.
+                    </p>
                   )}
                 </div>
               ) : (
-                <>
-                  {/* Desktop table */}
-                  <div className="hidden md:block">
-                    <table className="w-full table-fixed text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
-                        <tr>
-                          <th className="w-[34%] px-4 py-2.5 font-medium">
-                            Particulars
-                          </th>
-                          <th className="w-[24%] px-3 py-2.5 font-medium">
-                            Label
-                          </th>
-                          <th className="w-[14%] px-3 py-2.5 text-right font-medium">
-                            Amount
-                          </th>
-                          <th className="w-[12%] px-3 py-2.5 font-medium">
-                            Due date
-                          </th>
-                          <th className="w-[10%] px-3 py-2.5 font-medium">
-                            Status
-                          </th>
-                          <th className="w-[96px] px-4 py-2.5 text-right font-medium">
-                            <span className="sr-only">Actions</span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {visibleEntries.map((entry) => (
-                          <tr
-                            key={entry.id}
-                            className="align-middle text-slate-700 hover:bg-slate-50/60"
-                          >
-                            <td className="px-4 py-3">
-                              <p
-                                className={`truncate font-medium ${entry.is_settled ? "text-slate-400 line-through" : "text-slate-900"}`}
-                                title={entry.particulars}
-                              >
-                                {entry.particulars}
-                              </p>
-                              {entry.proof_url && (
-                                <p className="flex items-center gap-1 text-xs text-slate-500">
-                                  <Paperclip className="h-3 w-3" /> Proof
-                                  attached
-                                </p>
-                              )}
-                            </td>
-                            <td className="px-3 py-3">
-                              <span
-                                className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium ${SECTION_META[sectionOf(entry)].style.chip}`}
-                                title={pathText(entry.label_id)}
-                              >
-                                {pathText(entry.label_id, false)}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
-                              {money(entry.amount)}
-                            </td>
-                            <td className="px-3 py-3">
-                              {formatDay(entry.due_date)}
-                            </td>
-                            <td className="px-3 py-3">{statusChip(entry)}</td>
-                            <td className="px-4 py-3 text-right">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setSelectedId(entry.id)}
-                              >
-                                Details
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile cards */}
-                  <ul className="divide-y divide-slate-100 md:hidden">
-                    {visibleEntries.map((entry) => (
-                      <li key={entry.id}>
-                        <button
-                          className="flex w-full flex-col gap-0.5 p-4 text-left hover:bg-slate-50"
-                          type="button"
-                          onClick={() => setSelectedId(entry.id)}
-                        >
-                          <span className="flex items-center justify-between gap-2">
-                            <span
-                              className={`font-medium ${entry.is_settled ? "text-slate-400 line-through" : "text-slate-900"}`}
-                            >
-                              {entry.particulars}
-                            </span>
-                            <span className="font-semibold tabular-nums text-slate-900">
-                              {money(entry.amount)}
-                            </span>
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {pathText(entry.label_id)} ·{" "}
-                            {formatDay(entry.due_date)}
-                          </span>
-                          <span className="mt-1">{statusChip(entry)}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm">
-                    <span className="text-slate-500">
-                      Showing {(page - 1) * PAGE_SIZE + 1}–
-                      {Math.min(page * PAGE_SIZE, filteredEntries.length)} of{" "}
-                      {filteredEntries.length}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-500">
-                        Page {page} of {pages}
+                /* ───────── LIST PANEL ───────── */
+                <div className="min-w-0 overflow-hidden">
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                    <h2 className="font-semibold text-slate-900">
+                      Entries{" "}
+                      <span className="font-normal text-slate-500">
+                        ({filteredEntries.length})
                       </span>
-                      <Button
-                        disabled={page <= 1}
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPage((current) => current - 1)}
-                      >
-                        Previous
-                      </Button>
-                      <Button
-                        disabled={page >= pages}
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPage((current) => current + 1)}
-                      >
-                        Next
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* ───────── RIGHT PANEL (collapsible) ───────── */}
-          {panelOpen && (
-            <aside className="w-full space-y-4 self-start justify-self-end p-4 xl:w-[340px] xl:pl-0">
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-semibold text-slate-900">Labels</h2>
-                  <div className="flex items-center gap-3">
-                    {hiddenIds.size > 0 && (
-                      <button
-                        className="text-xs font-medium text-cyan-700 hover:underline"
-                        type="button"
-                        onClick={() => setHiddenIds(new Set())}
-                      >
-                        Show all
-                      </button>
-                    )}
-                    <button
-                      className="inline-flex items-center gap-1 text-sm font-medium text-cyan-700 hover:underline"
-                      type="button"
-                      onClick={() => openNewLabel()}
-                    >
-                      <Plus className="h-4 w-4" /> New label
-                    </button>
-                  </div>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Check a label to show its entries on the calendar and in the
-                  Pending view.
-                </p>
-                <div className="mt-3 space-y-3">
-                  {rootLabels.map((root) => renderNode(root, 0))}
-                </div>
-              </div>
-
-              {view === "calendar" && (
-                <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h2 className="font-semibold text-slate-900">
-                        {isSameDay(selectedDate, today)
-                          ? "Today"
-                          : format(selectedDate, "EEEE, MMM d")}
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        {selectedDayEntries.length === 0
-                          ? "No entries."
-                          : `${selectedDayEntries.length} ${selectedDayEntries.length === 1 ? "entry" : "entries"}`}
-                      </p>
-                    </div>
+                    </h2>
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => openCreate(selectedDate)}
+                      onClick={() => setSortAscending((current) => !current)}
                     >
-                      <Plus className="h-4 w-4" /> Add
+                      Due date:{" "}
+                      {sortAscending ? "earliest first" : "latest first"}
                     </Button>
                   </div>
-                  {selectedDayEntries.length > 0 && (
-                    <div className="mt-3 divide-y divide-slate-100">
-                      {selectedDayEntries.map((entry) => (
-                        <EntryRow
-                          key={entry.id}
-                          amount={moneyShort(entry.amount)}
-                          done={entry.is_settled}
-                          dotClass={
-                            entry.is_settled
-                              ? DONE_STYLE.dot
-                              : SECTION_META[sectionOf(entry)].style.dot
-                          }
-                          meta={pathText(entry.label_id)}
-                          overdue={isOverdue(entry)}
-                          title={entry.particulars}
-                          onOpen={() => setSelectedId(entry.id)}
-                        />
-                      ))}
+
+                  {loading ? (
+                    <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading
+                      entries
                     </div>
+                  ) : visibleEntries.length === 0 ? (
+                    <div className="px-4 py-14 text-center">
+                      <p className="font-medium text-slate-900">
+                        No entries found
+                      </p>
+                      <p className="mt-1 text-sm text-slate-500">
+                        Try a different search, or add a new entry.
+                      </p>
+                      {(activeFilterCount > 0 ||
+                        search ||
+                        hiddenIds.size > 0) && (
+                        <Button
+                          className="mt-4"
+                          variant="outline"
+                          onClick={clearFilters}
+                        >
+                          Clear filters
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      {/* Desktop table */}
+                      <div className="hidden md:block">
+                        <table className="w-full table-fixed text-left text-sm">
+                          <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
+                            <tr>
+                              <th className="w-[34%] px-4 py-2.5 font-medium">
+                                Particulars
+                              </th>
+                              <th className="w-[24%] px-3 py-2.5 font-medium">
+                                Label
+                              </th>
+                              <th className="w-[14%] px-3 py-2.5 text-right font-medium">
+                                Amount
+                              </th>
+                              <th className="w-[12%] px-3 py-2.5 font-medium">
+                                Due date
+                              </th>
+                              <th className="w-[10%] px-3 py-2.5 font-medium">
+                                Status
+                              </th>
+                              <th className="w-[96px] px-4 py-2.5 text-right font-medium">
+                                <span className="sr-only">Actions</span>
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {visibleEntries.map((entry) => (
+                              <tr
+                                key={entry.id}
+                                className="align-middle text-slate-700 hover:bg-slate-50/60"
+                              >
+                                <td className="px-4 py-3">
+                                  <p
+                                    className={`truncate font-medium ${entry.is_settled ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                    title={entry.particulars}
+                                  >
+                                    {entry.particulars}
+                                  </p>
+                                  {entry.proof_url && (
+                                    <p className="flex items-center gap-1 text-xs text-slate-500">
+                                      <Paperclip className="h-3 w-3" /> Proof
+                                      attached
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3">
+                                  <span
+                                    className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium ${SECTION_META[sectionOf(entry)].style.chip}`}
+                                    title={pathText(entry.label_id)}
+                                  >
+                                    {pathText(entry.label_id, false)}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
+                                  {money(entry.amount)}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {formatDay(entry.due_date)}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {statusChip(entry)}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setSelectedId(entry.id)}
+                                  >
+                                    Details
+                                  </Button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Mobile cards */}
+                      <ul className="divide-y divide-slate-100 md:hidden">
+                        {visibleEntries.map((entry) => (
+                          <li key={entry.id}>
+                            <button
+                              className="flex w-full flex-col gap-0.5 p-4 text-left hover:bg-slate-50"
+                              type="button"
+                              onClick={() => setSelectedId(entry.id)}
+                            >
+                              <span className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`font-medium ${entry.is_settled ? "text-slate-400 line-through" : "text-slate-900"}`}
+                                >
+                                  {entry.particulars}
+                                </span>
+                                <span className="font-semibold tabular-nums text-slate-900">
+                                  {money(entry.amount)}
+                                </span>
+                              </span>
+                              <span className="text-xs text-slate-500">
+                                {pathText(entry.label_id)} ·{" "}
+                                {formatDay(entry.due_date)}
+                              </span>
+                              <span className="mt-1">{statusChip(entry)}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm">
+                        <span className="text-slate-500">
+                          Showing {(page - 1) * PAGE_SIZE + 1}–
+                          {Math.min(page * PAGE_SIZE, filteredEntries.length)}{" "}
+                          of {filteredEntries.length}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-500">
+                            Page {page} of {pages}
+                          </span>
+                          <Button
+                            disabled={page <= 1}
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setPage((current) => current - 1)}
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            disabled={page >= pages}
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setPage((current) => current + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      </div>
+                    </>
                   )}
                 </div>
               )}
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <h2 className="font-semibold text-slate-900">Open entries</h2>
-                {openEntries.length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-500">
-                    Nothing unpaid or uncollected.
-                  </p>
-                ) : (
-                  <div className="mt-3 divide-y divide-slate-100">
-                    {openEntries.slice(0, 5).map((entry) => (
-                      <EntryRow
-                        key={entry.id}
-                        amount={moneyShort(entry.amount)}
-                        done={false}
-                        dotClass={SECTION_META[sectionOf(entry)].style.dot}
-                        meta={`${isOverdue(entry) ? "Overdue · " : ""}${formatDay(entry.due_date)} · ${pathText(entry.label_id, false)}`}
-                        overdue={isOverdue(entry)}
-                        title={entry.particulars}
-                        onOpen={() => setSelectedId(entry.id)}
-                      />
-                    ))}
+              {/* ───────── RIGHT PANEL (collapsible) ───────── */}
+              {panelOpen && (
+                <aside className="w-full space-y-4 self-start justify-self-end p-4 xl:w-[340px] xl:pl-0">
+                  <div className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-semibold text-slate-900">Labels</h2>
+                      <div className="flex items-center gap-3">
+                        {hiddenIds.size > 0 && (
+                          <button
+                            className="text-xs font-medium text-cyan-700 hover:underline"
+                            type="button"
+                            onClick={() => setHiddenIds(new Set())}
+                          >
+                            Show all
+                          </button>
+                        )}
+                        <button
+                          className="inline-flex items-center gap-1 text-sm font-medium text-cyan-700 hover:underline"
+                          type="button"
+                          onClick={() => openNewLabel()}
+                        >
+                          <Plus className="h-4 w-4" /> New label
+                        </button>
+                      </div>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Check a label to show its entries on the calendar and in
+                      the Pending view.
+                    </p>
+                    <div className="mt-3 space-y-3">
+                      {rootLabels.map((root) => renderNode(root, 0))}
+                    </div>
                   </div>
-                )}
-                {openEntries.length > 5 && (
-                  <button
-                    className="mt-3 text-sm font-medium text-cyan-700 hover:underline"
-                    type="button"
-                    onClick={() => setView("list")}
-                  >
-                    See all entries
-                  </button>
-                )}
-              </div>
-            </aside>
-          )}
-        </div>
-      </Card>
+
+                  {view === "calendar" && (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h2 className="font-semibold text-slate-900">
+                            {isSameDay(selectedDate, today)
+                              ? "Today"
+                              : format(selectedDate, "EEEE, MMM d")}
+                          </h2>
+                          <p className="text-xs text-slate-500">
+                            {selectedDayEntries.length === 0
+                              ? "No entries."
+                              : `${selectedDayEntries.length} ${selectedDayEntries.length === 1 ? "entry" : "entries"}`}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openCreate(selectedDate)}
+                        >
+                          <Plus className="h-4 w-4" /> Add
+                        </Button>
+                      </div>
+                      {selectedDayEntries.length > 0 && (
+                        <div className="mt-3 divide-y divide-slate-100">
+                          {selectedDayEntries.map((entry) => (
+                            <EntryRow
+                              key={entry.id}
+                              amount={moneyShort(entry.amount)}
+                              done={entry.is_settled}
+                              dotClass={
+                                entry.is_settled
+                                  ? DONE_STYLE.dot
+                                  : SECTION_META[sectionOf(entry)].style.dot
+                              }
+                              meta={pathText(entry.label_id)}
+                              overdue={isOverdue(entry)}
+                              title={entry.particulars}
+                              onOpen={() => setSelectedId(entry.id)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-slate-200 bg-white p-4">
+                    <h2 className="font-semibold text-slate-900">
+                      Open entries
+                    </h2>
+                    {openEntries.length === 0 ? (
+                      <p className="mt-2 text-sm text-slate-500">
+                        Nothing unpaid or uncollected.
+                      </p>
+                    ) : (
+                      <div className="mt-3 divide-y divide-slate-100">
+                        {openEntries.slice(0, 5).map((entry) => (
+                          <EntryRow
+                            key={entry.id}
+                            amount={moneyShort(entry.amount)}
+                            done={false}
+                            dotClass={SECTION_META[sectionOf(entry)].style.dot}
+                            meta={`${isOverdue(entry) ? "Overdue · " : ""}${formatDay(entry.due_date)} · ${pathText(entry.label_id, false)}`}
+                            overdue={isOverdue(entry)}
+                            title={entry.particulars}
+                            onOpen={() => setSelectedId(entry.id)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {openEntries.length > 5 && (
+                      <button
+                        className="mt-3 text-sm font-medium text-cyan-700 hover:underline"
+                        type="button"
+                        onClick={() => setView("list")}
+                      >
+                        See all entries
+                      </button>
+                    )}
+                  </div>
+                </aside>
+              )}
+            </div>
+          </Card>
+        </>
+      )}
 
       {/* New label / rename label */}
       <Dialog

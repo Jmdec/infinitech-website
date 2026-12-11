@@ -27,6 +27,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EmployeeAvatar } from "@/components/admin/employee-media";
 import type { Employee } from "@/components/admin/employee-types";
+import TimekeepingLogs from "@/components/admin/timekeeping-logs";
 import {
   Select,
   SelectContent,
@@ -143,10 +144,11 @@ const EMPTY_SIGNATURE = makeSignature({
   officialEnd: DEFAULT_OFFICIAL_END,
   overtime: {},
 });
-type Tab = "timekeeping" | "history";
+type Tab = "timekeeping" | "history" | "logs";
 const TABS: { key: Tab; label: string }[] = [
   { key: "timekeeping", label: "Timekeeping" },
   { key: "history", label: "History" },
+  { key: "logs", label: "Logs" },
 ];
 
 // Period toggle: first half (1-15) or second half (16 up to the last day).
@@ -2263,7 +2265,7 @@ export default function TimekeepingPage() {
     return () => {
       cancelled = true;
     };
-  }, [start, end]);    
+  }, [start, end]);
 
   // Warn kung may unsaved changes at magre-reload.
   useEffect(() => {
@@ -2916,9 +2918,11 @@ export default function TimekeepingPage() {
                 Timekeeping
               </h1>
               <p className="mt-1 text-sm text-blue-100">
-                {tab === "history"
-                  ? "Review the timekeeping that was already submitted."
-                  : "Upload the biometric Excel file, review each employee's time in and time out, and fix missed punches."}
+                {tab === "logs"
+                  ? "See who submitted timekeeping and who approved or rejected overtime."
+                  : tab === "history"
+                    ? "Review the timekeeping that was already submitted."
+                    : "Upload the biometric Excel file, review each employee's time in and time out, and fix missed punches."}
               </p>
             </div>
           </div>
@@ -2963,7 +2967,9 @@ export default function TimekeepingPage() {
         </div>
       </div>
 
-      {tab === "history" ? (
+      {tab === "logs" ? (
+        <TimekeepingLogs />
+      ) : tab === "history" ? (
         <TimekeepingHistory people={people} masterfile={masterfile} />
       ) : (
         <>

@@ -20,6 +20,7 @@ import {
   FolderOpen,
   FolderUp,
   Gift,
+  HandCoins,
   History,
   Home,
   Hourglass,
@@ -340,6 +341,13 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "Quotations",
             icon: FileSpreadsheet,
           },
+          // Client Payment History: client cards -> each client's payments.
+          {
+            href: "/admin/client-payments",
+            label: "Client Payment History",
+            icon: HandCoins,
+            access: "superadmin",
+          },
           {
             href: "/admin/item-replacement",
             label: "Company Item Replacement",
@@ -535,6 +543,7 @@ const NO_DIRECTORY_HREFS = new Set([
   "/admin/my-leave-credits",
   "/admin/my-clearance",
   "/admin/my-profile",
+  "/admin/client-payments",
 ]);
 
 export function getDirectoryKeyForHref(rawHref: string): string | undefined {

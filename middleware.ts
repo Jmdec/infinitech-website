@@ -402,6 +402,12 @@ function protectedApi(
     if (area === "settings") {
       return { action: "view", superadminOnly: true };
     }
+    // Client Payment History API (/api/admin/client-payments): superadmin only.
+    // Switch to a directory (e.g. "client_payments") once it exists in
+    // admin_directories.
+    if (area === "client-payments") {
+      return { action: "view", superadminOnly: true };
+    }
     // Payroll override code + superadmin unlock: superadmin only.
     if (
       area === "payroll" &&
@@ -648,6 +654,11 @@ function protectedPage(path: string): AccessPolicy | null {
     return { action: "view", superadminOnly: true };
   }
   if (area === "settings") {
+    return { action: "view", superadminOnly: true };
+  }
+  // Client Payment History (/admin/client-payments and /admin/client-payments/:id):
+  // superadmin only.
+  if (area === "client-payments") {
     return { action: "view", superadminOnly: true };
   }
   if (area === "access-management" || area === "audit-logs") {
