@@ -284,6 +284,8 @@ const adminApiDirectories: Record<string, string> = {
   // "roadmap" is handled separately in protectedApi (superadmin only).
   // "calendar-events" is handled separately in protectedApi (superadmin only).
   // "attendance-logs" is handled separately in protectedApi (HR/admin only).
+  // "website-clients" / "website-client-logs" are handled separately in
+  // protectedApi (superadmin only).
 };
 
 const directApiDirectories: Record<string, string> = {
@@ -406,6 +408,11 @@ function protectedApi(
     // Switch to a directory (e.g. "client_payments") once it exists in
     // admin_directories.
     if (area === "client-payments") {
+      return { action: "view", superadminOnly: true };
+    }
+    // Website Monitoring API (/api/admin/website-clients and
+    // /api/admin/website-client-logs): superadmin only.
+    if (area === "website-clients" || area === "website-client-logs") {
       return { action: "view", superadminOnly: true };
     }
     // Payroll override code + superadmin unlock: superadmin only.
@@ -659,6 +666,10 @@ function protectedPage(path: string): AccessPolicy | null {
   // Client Payment History (/admin/client-payments and /admin/client-payments/:id):
   // superadmin only.
   if (area === "client-payments") {
+    return { action: "view", superadminOnly: true };
+  }
+  // Website Monitoring (/admin/website-monitoring): superadmin only.
+  if (area === "website-monitoring") {
     return { action: "view", superadminOnly: true };
   }
   if (area === "access-management" || area === "audit-logs") {

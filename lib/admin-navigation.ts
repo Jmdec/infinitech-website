@@ -20,6 +20,7 @@ import {
   FolderOpen,
   FolderUp,
   Gift,
+  Globe,
   HandCoins,
   History,
   Home,
@@ -348,6 +349,13 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             icon: HandCoins,
             access: "superadmin",
           },
+          // Website Monitoring: client website contracts and renewals.
+          {
+            href: "/admin/website-monitoring",
+            label: "Website Monitoring",
+            icon: Globe,
+            access: "superadmin",
+          },
           {
             href: "/admin/item-replacement",
             label: "Company Item Replacement",
@@ -544,6 +552,7 @@ const NO_DIRECTORY_HREFS = new Set([
   "/admin/my-clearance",
   "/admin/my-profile",
   "/admin/client-payments",
+  "/admin/website-monitoring",
 ]);
 
 export function getDirectoryKeyForHref(rawHref: string): string | undefined {
