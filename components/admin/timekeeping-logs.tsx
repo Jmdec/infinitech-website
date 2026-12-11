@@ -14,6 +14,7 @@ import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { formatPHTime } from "@/lib/format-ph-time";
 
 type LogChange = {
   field: string;
@@ -63,12 +64,8 @@ const ACTION_BADGE: Record<TkLog["action"], { label: string; cls: string }> = {
 
 const PER_PAGE = 20;
 
-const fmtStamp = (iso: string | null) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
-};
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const fmtStamp = formatPHTime;
 
 export default function TimekeepingLogs() {
   const [logs, setLogs] = useState<TkLog[]>([]);

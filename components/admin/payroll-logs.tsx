@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { formatPHTime } from "@/lib/format-ph-time";
 
 type Change = {
   field: string;
@@ -78,21 +79,8 @@ async function logsFetch(url: string) {
   return result;
 }
 
-const formatDateTime = (value?: string | null) => {
-  if (!value) return "—";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return date.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-};
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const formatDateTime = formatPHTime;
 
 const showValue = (v: Change["old"]): string => {
   if (v === null || v === undefined || v === "") return "—";

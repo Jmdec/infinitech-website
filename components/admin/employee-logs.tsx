@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { formatPHTime } from "@/lib/format-ph-time";
 
 type LogChange = {
   field: string;
@@ -22,17 +23,19 @@ type LogChange = {
   new: string | null;
 };
 
-type EmployeeLogRecord = {
+type LogRecord = {
   id: number;
   user_name: string | null;
-  action: "create" | "edit" | "status" | "delete";
+  action: string;
   employee_label: string | null;
   summary: string;
-  changes: LogChange[] | null;
+  changes?: LogChange[] | null;
   created_at: string;
 };
 
-const ACTIONS = [
+type ActionOption = { value: string; label: string };
+
+const ACTIONS: ActionOption[] = [
   { value: "all", label: "All actions" },
   { value: "create", label: "Added" },
   { value: "edit", label: "Edited" },
@@ -45,6 +48,8 @@ const BADGE: Record<string, string> = {
   edit: "bg-blue-50 text-blue-700 ring-blue-200",
   status: "bg-amber-50 text-amber-700 ring-amber-200",
   delete: "bg-red-50 text-red-700 ring-red-200",
+  upload: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  download: "bg-slate-100 text-slate-700 ring-slate-300",
 };
 
 const ACTION_LABEL: Record<string, string> = {
@@ -52,18 +57,21 @@ const ACTION_LABEL: Record<string, string> = {
   edit: "Edited",
   status: "Status",
   delete: "Deleted",
+  upload: "Uploaded",
+  download: "Downloaded",
 };
 
-const formatWhen = (iso: string) => {
-  const d = new Date(iso);
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const formatWhen = formatPHTime;
 
-  return Number.isNaN(d.getTime())
-    ? "—"
-    : d.toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
-};
-
-export default function EmployeeLogs() {
-  const [rows, setRows] = useState<EmployeeLogRecord[]>([]);
+export default function EmployeeLogs({
+  endpoint = "/api/admin/employee-masterfile/logs",
+  actions = ACTIONS,
+}: {
+  endpoint?: string;
+  actions?: ActionOption[];
+}) {
+  const [rows, setRows] = useState<LogRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
@@ -95,21 +103,19 @@ export default function EmployeeLogs() {
         if (debounced) params.set("search", debounced);
         if (action !== "all") params.set("action", action);
 
-        const res = await fetch(
-          `/api/admin/employee-masterfile/logs?${params}`,
-          {
-            cache: "no-store",
-            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          },
-        );
+        const res = await fetch(`${endpoint}?${params}`, {
+          cache: "no-store",
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
         const data = await res.json();
 
         if (!res.ok) throw new Error(data?.message || "Failed to load logs");
         if (cancelled) return;
 
+        // Laravel's paginator: data, last_page, total
         setRows(data.data ?? []);
-        setLastPage(data.meta?.last_page ?? 1);
-        setTotal(data.meta?.total ?? 0);
+        setLastPage(data.last_page ?? 1);
+        setTotal(data.total ?? 0);
       } catch (error) {
         if (!cancelled) {
           toast.error(
@@ -125,7 +131,7 @@ export default function EmployeeLogs() {
     return () => {
       cancelled = true;
     };
-  }, [page, debounced, action]);
+  }, [page, debounced, action, endpoint]);
 
   return (
     <div className="w-full min-w-0 space-y-4 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
@@ -156,7 +162,7 @@ export default function EmployeeLogs() {
               className="z-[999] border border-slate-200 bg-white text-slate-900 shadow-xl"
               position="popper"
             >
-              {ACTIONS.map((a) => (
+              {actions.map((a) => (
                 <SelectItem key={a.value} value={a.value}>
                   {a.label}
                 </SelectItem>

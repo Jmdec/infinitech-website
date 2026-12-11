@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, LoaderCircle, Search } from "lucide-react";
 
+import { formatPHTime } from "@/lib/format-ph-time";
+
 // Activity log of the Careers & Applications page.
 // Reads /api/admin/careers/logs (career_logs table).
 
@@ -69,13 +71,8 @@ const TYPE_LABEL: Record<string, string> = {
   application: "Applicant",
 };
 
-const formatWhen = (iso: string) => {
-  const d = new Date(iso);
-
-  return Number.isNaN(d.getTime())
-    ? "—"
-    : d.toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
-};
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const formatWhen = formatPHTime;
 
 const controlClass =
   "h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";

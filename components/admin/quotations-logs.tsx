@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { formatPHTime } from "@/lib/format-ph-time";
 
 type LogAction =
   | "quotation_create"
@@ -81,15 +82,8 @@ const ACTION_FILTERS: { value: string; label: string }[] = [
 
 const PER_PAGE = 15;
 
-const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString("en-PH", {
-    timeZone: "Asia/Manila",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const dateTime = formatPHTime;
 
 function adminFetch(input: string) {
   const headers = new Headers();

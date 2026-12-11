@@ -14,7 +14,7 @@ import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-
+import { formatPHTime } from "@/lib/format-ph-time";
 type LogChange = {
   field: string;
   label: string;
@@ -90,12 +90,7 @@ const BADGE: Record<DcAction, { label: string; cls: string }> = {
 
 const PER_PAGE = 20;
 
-const fmtStamp = (iso: string | null) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
-};
+const fmtStamp = formatPHTime;
 
 export default function DuesCollectionsLogs() {
   const [logs, setLogs] = useState<DcLogRow[]>([]);

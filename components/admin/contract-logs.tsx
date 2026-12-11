@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { formatPHTime } from "@/lib/format-ph-time";
 
 /* ────────────────────────────────────────────────────────────────────────
    CONTRACT LOGS
@@ -77,19 +78,8 @@ const actionStyle = (action: string) =>
     className: "bg-slate-100 text-slate-700 border-slate-200",
   };
 
-const formatWhen = (iso: string) => {
-  const d = new Date(iso);
-
-  return Number.isNaN(d.getTime())
-    ? iso
-    : d.toLocaleString("en-PH", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      });
-};
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const formatWhen = formatPHTime;
 
 // Same request style as the 13th month page (the proxy needs Authorization).
 async function fetchLogs(

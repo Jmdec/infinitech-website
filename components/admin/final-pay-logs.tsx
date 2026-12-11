@@ -14,6 +14,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatPHTime } from "@/lib/format-ph-time";
 
 type LogChange = {
   field: string;
@@ -57,19 +58,8 @@ const ACTION_META: Record<string, { label: string; chip: string }> = {
 const selectClass =
   "h-10 rounded-md border border-input bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-600";
 
-const formatWhen = (iso: string) => {
-  const d = new Date(iso);
-
-  if (Number.isNaN(d.getTime())) return iso;
-
-  return d.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-};
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const formatWhen = formatPHTime;
 
 async function fetchLogs(params: URLSearchParams) {
   const token =

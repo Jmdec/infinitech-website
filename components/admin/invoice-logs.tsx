@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { formatPHTime } from "@/lib/format-ph-time";
 
 type LogChange = {
   field: string;
@@ -70,20 +71,8 @@ const ACTION_OPTIONS = [
 
 const PER_PAGE = 25;
 
-const dateTime = (iso: string) => {
-  const d = new Date(iso);
-
-  return Number.isNaN(d.getTime())
-    ? "—"
-    : d.toLocaleString("en-PH", {
-        timeZone: "Asia/Manila",
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      });
-};
+// Philippine time, whatever the browser's timezone (lib/format-ph-time.ts)
+const dateTime = formatPHTime;
 
 const selectCls =
   "h-9 rounded-md border border-input bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-600";
