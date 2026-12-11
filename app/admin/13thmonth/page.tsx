@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { type Employee } from "@/components/admin/employee-types";
+import ThirteenthMonthLogs from "@/components/admin/thirteenth-month-logs";
 import { fetchPayrollEmployees } from "@/lib/api";
 import {
   exportPayrollJpg,
@@ -49,12 +50,16 @@ import {
  *
  *   Resigned employees = shown if they have any payroll / manual amount
  *                        in the chosen year.
+ *
+ *   LOGS               = every saved change (amounts, start / end date,
+ *                        remarks) is recorded and shown in the "Logs" tab.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const API = "/api/admin/thirteenth-month";
 
 type Cutoff = "1-15" | "16-30";
 type View = "table" | "form" | "statement";
+type PageTab = "records" | "logs";
 type Source = "manual" | "payroll" | "none";
 
 type PayrollSlot = {
@@ -83,6 +88,11 @@ const VIEWS: { key: View; label: string }[] = [
   { key: "form", label: "Form" },
   { key: "table", label: "Table" },
   { key: "statement", label: "Statement" },
+];
+
+const PAGE_TABS: { key: PageTab; label: string }[] = [
+  { key: "records", label: "13th Month" },
+  { key: "logs", label: "Logs" },
 ];
 
 const MONTHS = [
@@ -408,6 +418,7 @@ export default function ThirteenthMonthPage() {
   const today = new Date();
 
   const [year, setYear] = useState(today.getFullYear());
+  const [pageTab, setPageTab] = useState<PageTab>("records");
   const [view, setView] = useState<View>("form");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -915,610 +926,421 @@ export default function ThirteenthMonthPage() {
       </div>
 
       <div className="w-full min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
-        {/* ── Controls ── */}
-        <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="space-y-3 p-4 sm:p-5">
-            <div className="flex flex-wrap items-end gap-3">
-              <Select
-                value={String(year)}
-                onValueChange={(v) => changeYear(Number(v))}
+        {/* ── Page tabs ── */}
+        <div className="rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
+          <div className="flex gap-1">
+            {PAGE_TABS.map((t) => (
+              <button
+                key={t.key}
+                className={`-mb-px border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                  pageTab === t.key
+                    ? "border-blue-600 text-blue-600"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+                type="button"
+                onClick={() => setPageTab(t.key)}
               >
-                <SelectTrigger className="h-10 w-[100px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent
-                  className="z-[999] border border-slate-200 bg-white text-slate-900 shadow-xl"
-                  position="popper"
-                >
-                  {yearOptions.map((y) => (
-                    <SelectItem key={y} value={String(y)}>
-                      {y}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <div className="inline-flex overflow-hidden rounded-lg border border-slate-200">
-                {VIEWS.map((v) => (
-                  <Button
-                    key={v.key}
-                    className={`h-10 rounded-none px-4 shadow-none ${
-                      view === v.key
-                        ? "bg-slate-800 text-white hover:bg-slate-900"
-                        : "bg-white text-slate-700 hover:bg-slate-50"
-                    }`}
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setView(v.key)}
-                  >
-                    {v.label}
-                  </Button>
-                ))}
-              </div>
-
-              <div className="relative min-w-[220px] max-w-sm flex-1">
-                <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
-                <Input
-                  aria-label="Search employees"
-                  className="h-10 pl-9"
-                  placeholder="Search by name or ID number"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-
-              <div className="ml-auto flex flex-wrap items-center gap-2">
-                <Button
-                  className="h-10"
-                  disabled={loading || computed.length === 0}
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleExport("xlsx")}
-                >
-                  <FileSpreadsheet className="mr-2 h-4 w-4" />
-                  Excel
-                </Button>
-                <Button
-                  className="h-10"
-                  disabled={loading || computed.length === 0}
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleExport("jpg")}
-                >
-                  <FileImage className="mr-2 h-4 w-4" />
-                  JPG
-                </Button>
-
-                {dirty && (
-                  <Button
-                    className="h-10"
-                    disabled={saving}
-                    type="button"
-                    variant="ghost"
-                    onClick={discardChanges}
-                  >
-                    <Undo2 className="mr-2 h-4 w-4" />
-                    Discard
-                  </Button>
+                {t.label}
+                {t.key === "records" && dirty && (
+                  <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                    {dirtyCount} unsaved
+                  </span>
                 )}
-                <Button
-                  className="h-10 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
-                  disabled={!dirty || saving || loading}
-                  type="button"
-                  onClick={handleSave}
-                >
-                  {saving ? (
-                    <Loader className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="mr-2 h-4 w-4" />
-                  )}
-                  {saving
-                    ? "Saving..."
-                    : dirty
-                      ? `Save 13th month (${dirtyCount})`
-                      : "Save 13th month"}
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm border border-blue-300 bg-white" />
-                <span className="text-blue-600">Blue</span> = from saved payroll
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-sm border border-amber-300 bg-amber-50" />
-                <span className="text-amber-700">Amber</span> = typed by hand
-                (wins over payroll)
-              </span>
-              <span>Clear a box to go back to the payroll amount.</span>
-            </div>
-
-            {missingRates > 0 && (
-              <p className="text-xs text-red-600">
-                {missingRates} employee{missingRates === 1 ? "" : "s"} have no
-                monthly rate in the masterfile.
-              </p>
-            )}
+              </button>
+            ))}
           </div>
-        </Card>
+        </div>
 
-        {view === "table" ? (
-          /* ───────────── TABLE VIEW (the sheet) ───────────── */
-          <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <CardContent className="p-0">
-              <div className="max-h-[72vh] w-full overflow-auto">
-                <table className="w-max border-collapse text-slate-800">
-                  <thead className="sticky top-0 z-30">
-                    <tr>
-                      <th
-                        className={`${TH} sticky left-0 z-40 w-[90px] min-w-[90px] bg-green-200`}
-                      >
-                        EMPLOYEE ID
-                      </th>
-                      <th
-                        className={`${TH} sticky left-[90px] z-40 w-[230px] min-w-[230px] bg-green-200`}
-                      >
-                        EMPLOYEE NAME
-                      </th>
-                      <th
-                        className={`${TH} w-[100px] min-w-[100px] bg-green-200`}
-                      >
-                        MO.RATE
-                      </th>
-                      {SLOTS.map((s) => (
-                        <th
-                          key={`${s.month}-${s.cutoff}`}
-                          className={`${TH} w-[112px] min-w-[112px] ${
-                            s.month % 2 === 1 ? "bg-green-100" : "bg-lime-100"
-                          }`}
-                        >
-                          {slotLabel(year, s)}
-                        </th>
+        {pageTab === "logs" ? (
+          <ThirteenthMonthLogs defaultYear={year} />
+        ) : (
+          <>
+            {/* ── Controls ── */}
+            <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="space-y-3 p-4 sm:p-5">
+                <div className="flex flex-wrap items-end gap-3">
+                  <Select
+                    value={String(year)}
+                    onValueChange={(v) => changeYear(Number(v))}
+                  >
+                    <SelectTrigger className="h-10 w-[100px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent
+                      className="z-[999] border border-slate-200 bg-white text-slate-900 shadow-xl"
+                      position="popper"
+                    >
+                      {yearOptions.map((y) => (
+                        <SelectItem key={y} value={String(y)}>
+                          {y}
+                        </SelectItem>
                       ))}
-                      <th
-                        className={`${TH} w-[120px] min-w-[120px] bg-amber-100`}
-                      >
-                        SUM TOTAL
-                      </th>
-                      <th
-                        className={`${TH} w-[130px] min-w-[130px] bg-lime-300`}
-                      >
-                        PRO RATED 13/MO
-                      </th>
-                      <th
-                        className={`${TH} w-[150px] min-w-[150px] bg-yellow-300`}
-                      >
-                        START DATE
-                      </th>
-                      <th
-                        className={`${TH} w-[150px] min-w-[150px] bg-red-400`}
-                      >
-                        END DATE
-                      </th>
-                      <th
-                        className={`${TH} w-[200px] min-w-[200px] bg-slate-200`}
-                      >
-                        REMARKS
-                      </th>
-                    </tr>
-                  </thead>
+                    </SelectContent>
+                  </Select>
 
-                  <tbody>
-                    {loading ? (
-                      <tr>
-                        <td
-                          className="h-48 text-center text-xs text-slate-500"
-                          colSpan={3 + SLOTS.length + 5}
-                        >
-                          <span className="inline-flex items-center gap-2">
-                            <Loader className="h-4 w-4 animate-spin" />
-                            Loading 13th month...
-                          </span>
-                        </td>
-                      </tr>
-                    ) : computed.length === 0 ? (
-                      <tr>
-                        <td
-                          className="h-48 text-center text-xs text-slate-500"
-                          colSpan={3 + SLOTS.length + 5}
-                        >
-                          No employees match your search.
-                        </td>
-                      </tr>
-                    ) : (
-                      computed.map(({ employee, total, prorated, meta }) => {
-                        const id = employee.id;
+                  <div className="inline-flex overflow-hidden rounded-lg border border-slate-200">
+                    {VIEWS.map((v) => (
+                      <Button
+                        key={v.key}
+                        className={`h-10 rounded-none px-4 shadow-none ${
+                          view === v.key
+                            ? "bg-slate-800 text-white hover:bg-slate-900"
+                            : "bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setView(v.key)}
+                      >
+                        {v.label}
+                      </Button>
+                    ))}
+                  </div>
 
-                        return (
-                          <tr key={id} className="hover:bg-blue-50/40">
-                            <td className="sticky left-0 z-10 whitespace-nowrap border border-slate-200 bg-slate-50 px-3 py-1.5 text-center font-mono text-xs">
-                              {employee.id_number}
-                            </td>
-                            <td className="sticky left-[90px] z-10 whitespace-nowrap border border-slate-200 bg-yellow-100 px-3 py-1.5 text-left text-xs font-medium">
-                              {getPayrollName(employee)}
-                              {!isActive(employee) && (
-                                <span className="ml-1.5 text-[10px] font-normal text-slate-500">
-                                  ({String(employee.status)})
-                                </span>
-                              )}
-                            </td>
-                            <td
-                              className={`${TD} bg-slate-50 px-2 text-slate-500`}
+                  <div className="relative min-w-[220px] max-w-sm flex-1">
+                    <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
+                    <Input
+                      aria-label="Search employees"
+                      className="h-10 pl-9"
+                      placeholder="Search by name or ID number"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <Button
+                      className="h-10"
+                      disabled={loading || computed.length === 0}
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleExport("xlsx")}
+                    >
+                      <FileSpreadsheet className="mr-2 h-4 w-4" />
+                      Excel
+                    </Button>
+                    <Button
+                      className="h-10"
+                      disabled={loading || computed.length === 0}
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleExport("jpg")}
+                    >
+                      <FileImage className="mr-2 h-4 w-4" />
+                      JPG
+                    </Button>
+
+                    {dirty && (
+                      <Button
+                        className="h-10"
+                        disabled={saving}
+                        type="button"
+                        variant="ghost"
+                        onClick={discardChanges}
+                      >
+                        <Undo2 className="mr-2 h-4 w-4" />
+                        Discard
+                      </Button>
+                    )}
+                    <Button
+                      className="h-10 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
+                      disabled={!dirty || saving || loading}
+                      type="button"
+                      onClick={handleSave}
+                    >
+                      {saving ? (
+                        <Loader className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Save className="mr-2 h-4 w-4" />
+                      )}
+                      {saving
+                        ? "Saving..."
+                        : dirty
+                          ? `Save 13th month (${dirtyCount})`
+                          : "Save 13th month"}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm border border-blue-300 bg-white" />
+                    <span className="text-blue-600">Blue</span> = from saved
+                    payroll
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm border border-amber-300 bg-amber-50" />
+                    <span className="text-amber-700">Amber</span> = typed by
+                    hand (wins over payroll)
+                  </span>
+                  <span>Clear a box to go back to the payroll amount.</span>
+                </div>
+
+                {missingRates > 0 && (
+                  <p className="text-xs text-red-600">
+                    {missingRates} employee{missingRates === 1 ? "" : "s"} have
+                    no monthly rate in the masterfile.
+                  </p>
+                )}
+              </div>
+            </Card>
+
+            {view === "table" ? (
+              /* ───────────── TABLE VIEW (the sheet) ───────────── */
+              <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <CardContent className="p-0">
+                  <div className="max-h-[72vh] w-full overflow-auto">
+                    <table className="w-max border-collapse text-slate-800">
+                      <thead className="sticky top-0 z-30">
+                        <tr>
+                          <th
+                            className={`${TH} sticky left-0 z-40 w-[90px] min-w-[90px] bg-green-200`}
+                          >
+                            EMPLOYEE ID
+                          </th>
+                          <th
+                            className={`${TH} sticky left-[90px] z-40 w-[230px] min-w-[230px] bg-green-200`}
+                          >
+                            EMPLOYEE NAME
+                          </th>
+                          <th
+                            className={`${TH} w-[100px] min-w-[100px] bg-green-200`}
+                          >
+                            MO.RATE
+                          </th>
+                          {SLOTS.map((s) => (
+                            <th
+                              key={`${s.month}-${s.cutoff}`}
+                              className={`${TH} w-[112px] min-w-[112px] ${
+                                s.month % 2 === 1
+                                  ? "bg-green-100"
+                                  : "bg-lime-100"
+                              }`}
                             >
-                              {money(num(employee.salary))}
-                            </td>
+                              {slotLabel(year, s)}
+                            </th>
+                          ))}
+                          <th
+                            className={`${TH} w-[120px] min-w-[120px] bg-amber-100`}
+                          >
+                            SUM TOTAL
+                          </th>
+                          <th
+                            className={`${TH} w-[130px] min-w-[130px] bg-lime-300`}
+                          >
+                            PRO RATED 13/MO
+                          </th>
+                          <th
+                            className={`${TH} w-[150px] min-w-[150px] bg-yellow-300`}
+                          >
+                            START DATE
+                          </th>
+                          <th
+                            className={`${TH} w-[150px] min-w-[150px] bg-red-400`}
+                          >
+                            END DATE
+                          </th>
+                          <th
+                            className={`${TH} w-[200px] min-w-[200px] bg-slate-200`}
+                          >
+                            REMARKS
+                          </th>
+                        </tr>
+                      </thead>
 
-                            {SLOTS.map((s) => (
-                              <td
-                                key={`${s.month}-${s.cutoff}`}
-                                className={`${TD} bg-white`}
-                              >
-                                {renderSlotInput(id, s.month, s.cutoff)}
-                              </td>
-                            ))}
-
+                      <tbody>
+                        {loading ? (
+                          <tr>
                             <td
-                              className={`${TD} bg-amber-50 px-2 font-bold tabular-nums`}
+                              className="h-48 text-center text-xs text-slate-500"
+                              colSpan={3 + SLOTS.length + 5}
                             >
-                              {money(total)}
-                            </td>
-                            <td
-                              className={`${TD} bg-lime-100 px-2 font-bold tabular-nums`}
-                            >
-                              {money(prorated)}
-                            </td>
-                            <td className={`${TD} bg-white`}>
-                              <input
-                                aria-label="Start date"
-                                className="h-8 w-full rounded border border-transparent px-1 text-center text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
-                                type="date"
-                                value={meta.start_date}
-                                onChange={(e) =>
-                                  setMeta(id, "start_date", e.target.value)
-                                }
-                              />
-                            </td>
-                            <td className={`${TD} bg-white`}>
-                              <input
-                                aria-label="End date"
-                                className="h-8 w-full rounded border border-transparent px-1 text-center text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
-                                type="date"
-                                value={meta.end_date}
-                                onChange={(e) =>
-                                  setMeta(id, "end_date", e.target.value)
-                                }
-                              />
-                            </td>
-                            <td className={`${TD} bg-white`}>
-                              <input
-                                aria-label="Remarks"
-                                className="h-8 w-full rounded border border-transparent px-2 text-left text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
-                                maxLength={255}
-                                placeholder="—"
-                                type="text"
-                                value={meta.remarks}
-                                onChange={(e) =>
-                                  setMeta(id, "remarks", e.target.value)
-                                }
-                              />
+                              <span className="inline-flex items-center gap-2">
+                                <Loader className="h-4 w-4 animate-spin" />
+                                Loading 13th month...
+                              </span>
                             </td>
                           </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-
-                  {!loading && computed.length > 0 && (
-                    <tfoot className="sticky bottom-0 z-30">
-                      <tr className="bg-slate-100 text-xs font-bold">
-                        <td
-                          className="sticky left-0 border border-slate-300 bg-slate-100 px-3 py-2 text-right"
-                          colSpan={3 + SLOTS.length}
-                        >
-                          TOTAL
-                        </td>
-                        <td className="border border-slate-300 bg-amber-100 px-2 py-2 text-right tabular-nums">
-                          {money(grand.total)}
-                        </td>
-                        <td className="border border-slate-300 bg-lime-200 px-2 py-2 text-right tabular-nums">
-                          {money(grand.prorated)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        ) : view === "form" ? (
-          /* ───────────── FORM VIEW (one employee) ───────────── */
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-            {/* Employee list */}
-            <Card className="flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
-                {loading ? (
-                  <li className="flex h-40 items-center justify-center text-sm text-slate-500">
-                    <Loader className="mr-2 h-4 w-4 animate-spin" />
-                    Loading 13th month...
-                  </li>
-                ) : computed.length === 0 ? (
-                  <li className="flex h-40 items-center justify-center px-4 text-center text-sm text-slate-500">
-                    No employees match your search.
-                  </li>
-                ) : (
-                  computed.map(({ employee, prorated }, i) => (
-                    <li key={employee.id}>
-                      <button
-                        className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
-                          i === selectedIndex
-                            ? "bg-blue-50"
-                            : "hover:bg-slate-50"
-                        }`}
-                        type="button"
-                        onClick={() => setSelectedId(employee.id)}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-900">
-                            {getPayrollName(employee)}
-                          </p>
-                          <p className="font-mono text-xs text-slate-500">
-                            {employee.id_number}
-                          </p>
-                        </div>
-                        <p className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
-                          {money(prorated)}
-                        </p>
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
-            </Card>
-
-            {/* Employee form */}
-            <Card className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              {!current ? (
-                <div className="flex h-64 items-center justify-center text-sm text-slate-500">
-                  {loading ? "Loading..." : "Select an employee."}
-                </div>
-              ) : (
-                <div>
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
-                    <div className="min-w-0">
-                      <h2 className="truncate text-base font-semibold text-slate-900">
-                        {getPayrollName(current.employee)}
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        ID {current.employee.id_number} · {year} ·{" "}
-                        {selectedIndex + 1} of {computed.length}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Button
-                        className="h-9 px-3"
-                        disabled={selectedIndex === 0}
-                        type="button"
-                        variant="outline"
-                        onClick={() => goTo(selectedIndex - 1)}
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                        Prev
-                      </Button>
-                      <Button
-                        className="h-9 px-3"
-                        disabled={selectedIndex >= computed.length - 1}
-                        type="button"
-                        variant="outline"
-                        onClick={() => goTo(selectedIndex + 1)}
-                      >
-                        Next
-                        <ChevronRight className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-6 p-4 sm:p-5 xl:grid-cols-[minmax(0,1fr)_280px]">
-                    <div className="min-w-0 space-y-6">
-                      <section>
-                        <SectionTitle>Employment</SectionTitle>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                          <label className="block">
-                            <span className="mb-1 block text-xs font-medium text-slate-600">
-                              Start date
-                            </span>
-                            <Input
-                              className="h-10"
-                              type="date"
-                              value={current.meta.start_date}
-                              onChange={(e) =>
-                                setMeta(
-                                  current.employee.id,
-                                  "start_date",
-                                  e.target.value,
-                                )
-                              }
-                            />
-                          </label>
-                          <label className="block">
-                            <span className="mb-1 block text-xs font-medium text-slate-600">
-                              End date
-                            </span>
-                            <Input
-                              className="h-10"
-                              type="date"
-                              value={current.meta.end_date}
-                              onChange={(e) =>
-                                setMeta(
-                                  current.employee.id,
-                                  "end_date",
-                                  e.target.value,
-                                )
-                              }
-                            />
-                          </label>
-                          <label className="block">
-                            <span className="mb-1 block text-xs font-medium text-slate-600">
-                              Remarks
-                            </span>
-                            <Input
-                              className="h-10"
-                              maxLength={255}
-                              value={current.meta.remarks}
-                              onChange={(e) =>
-                                setMeta(
-                                  current.employee.id,
-                                  "remarks",
-                                  e.target.value,
-                                )
-                              }
-                            />
-                          </label>
-                        </div>
-                      </section>
-
-                      <section>
-                        <SectionTitle>Amount per cut-off</SectionTitle>
-                        <div className="overflow-hidden rounded-xl border border-slate-200">
-                          <div className="grid grid-cols-[110px_1fr_1fr] bg-slate-100 text-xs font-semibold text-slate-700">
-                            <div className="px-3 py-2">Month</div>
-                            <div className="px-3 py-2 text-center">1-15</div>
-                            <div className="px-3 py-2 text-center">16-end</div>
-                          </div>
-                          {MONTHS.map((m, i) => (
-                            <div
-                              key={m}
-                              className="grid grid-cols-[110px_1fr_1fr] items-center border-t border-slate-100"
+                        ) : computed.length === 0 ? (
+                          <tr>
+                            <td
+                              className="h-48 text-center text-xs text-slate-500"
+                              colSpan={3 + SLOTS.length + 5}
                             >
-                              <div className="px-3 py-1.5 text-sm text-slate-700">
-                                {MONTHS_SHORT[i]}
-                              </div>
-                              <div className="px-2 py-1">
-                                {renderSlotInput(
-                                  current.employee.id,
-                                  i + 1,
-                                  "1-15",
-                                  true,
-                                )}
-                              </div>
-                              <div className="px-2 py-1">
-                                {renderSlotInput(
-                                  current.employee.id,
-                                  i + 1,
-                                  "16-30",
-                                  true,
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    </div>
+                              No employees match your search.
+                            </td>
+                          </tr>
+                        ) : (
+                          computed.map(
+                            ({ employee, total, prorated, meta }) => {
+                              const id = employee.id;
 
-                    {/* Live computation */}
-                    <aside className="h-fit space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 xl:sticky xl:top-4">
-                      <SectionTitle>Computation</SectionTitle>
-                      <ReadOnly
-                        label="Monthly rate"
-                        value={money(num(current.employee.salary))}
-                      />
-                      <ReadOnly
-                        label="Sum of the year"
-                        value={money(current.total)}
-                      />
-                      <div className="rounded-lg bg-gradient-to-r from-blue-600 to-purple-600 px-4 py-3 text-white">
-                        <p className="text-xs text-blue-100">
-                          Pro-rated 13th month
-                        </p>
-                        <p className="text-2xl font-bold tabular-nums">
-                          ₱{money(current.prorated)}
-                        </p>
-                        <p className="mt-1 text-[11px] text-blue-100">
-                          {money(current.total)} ÷ 12
-                        </p>
-                      </div>
-                    </aside>
+                              return (
+                                <tr key={id} className="hover:bg-blue-50/40">
+                                  <td className="sticky left-0 z-10 whitespace-nowrap border border-slate-200 bg-slate-50 px-3 py-1.5 text-center font-mono text-xs">
+                                    {employee.id_number}
+                                  </td>
+                                  <td className="sticky left-[90px] z-10 whitespace-nowrap border border-slate-200 bg-yellow-100 px-3 py-1.5 text-left text-xs font-medium">
+                                    {getPayrollName(employee)}
+                                    {!isActive(employee) && (
+                                      <span className="ml-1.5 text-[10px] font-normal text-slate-500">
+                                        ({String(employee.status)})
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td
+                                    className={`${TD} bg-slate-50 px-2 text-slate-500`}
+                                  >
+                                    {money(num(employee.salary))}
+                                  </td>
+
+                                  {SLOTS.map((s) => (
+                                    <td
+                                      key={`${s.month}-${s.cutoff}`}
+                                      className={`${TD} bg-white`}
+                                    >
+                                      {renderSlotInput(id, s.month, s.cutoff)}
+                                    </td>
+                                  ))}
+
+                                  <td
+                                    className={`${TD} bg-amber-50 px-2 font-bold tabular-nums`}
+                                  >
+                                    {money(total)}
+                                  </td>
+                                  <td
+                                    className={`${TD} bg-lime-100 px-2 font-bold tabular-nums`}
+                                  >
+                                    {money(prorated)}
+                                  </td>
+                                  <td className={`${TD} bg-white`}>
+                                    <input
+                                      aria-label="Start date"
+                                      className="h-8 w-full rounded border border-transparent px-1 text-center text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
+                                      type="date"
+                                      value={meta.start_date}
+                                      onChange={(e) =>
+                                        setMeta(
+                                          id,
+                                          "start_date",
+                                          e.target.value,
+                                        )
+                                      }
+                                    />
+                                  </td>
+                                  <td className={`${TD} bg-white`}>
+                                    <input
+                                      aria-label="End date"
+                                      className="h-8 w-full rounded border border-transparent px-1 text-center text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
+                                      type="date"
+                                      value={meta.end_date}
+                                      onChange={(e) =>
+                                        setMeta(id, "end_date", e.target.value)
+                                      }
+                                    />
+                                  </td>
+                                  <td className={`${TD} bg-white`}>
+                                    <input
+                                      aria-label="Remarks"
+                                      className="h-8 w-full rounded border border-transparent px-2 text-left text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
+                                      maxLength={255}
+                                      placeholder="—"
+                                      type="text"
+                                      value={meta.remarks}
+                                      onChange={(e) =>
+                                        setMeta(id, "remarks", e.target.value)
+                                      }
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            },
+                          )
+                        )}
+                      </tbody>
+
+                      {!loading && computed.length > 0 && (
+                        <tfoot className="sticky bottom-0 z-30">
+                          <tr className="bg-slate-100 text-xs font-bold">
+                            <td
+                              className="sticky left-0 border border-slate-300 bg-slate-100 px-3 py-2 text-right"
+                              colSpan={3 + SLOTS.length}
+                            >
+                              TOTAL
+                            </td>
+                            <td className="border border-slate-300 bg-amber-100 px-2 py-2 text-right tabular-nums">
+                              {money(grand.total)}
+                            </td>
+                            <td className="border border-slate-300 bg-lime-200 px-2 py-2 text-right tabular-nums">
+                              {money(grand.prorated)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      )}
+                    </table>
                   </div>
-                </div>
-              )}
-            </Card>
-          </div>
-        ) : (
-          /* ───────────── STATEMENT VIEW (image card per employee) ───────────── */
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-            <Card className="flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
-                {loading ? (
-                  <li className="flex h-40 items-center justify-center text-sm text-slate-500">
-                    <Loader className="mr-2 h-4 w-4 animate-spin" />
-                    Loading 13th month...
-                  </li>
-                ) : computed.length === 0 ? (
-                  <li className="flex h-40 items-center justify-center px-4 text-center text-sm text-slate-500">
-                    No employees match your search.
-                  </li>
-                ) : (
-                  computed.map(({ employee, prorated }, i) => (
-                    <li key={employee.id}>
-                      <button
-                        className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
-                          i === selectedIndex
-                            ? "bg-blue-50"
-                            : "hover:bg-slate-50"
-                        }`}
-                        type="button"
-                        onClick={() => setSelectedId(employee.id)}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-slate-900">
-                            {getPayrollName(employee)}
-                          </p>
-                          <p className="font-mono text-xs text-slate-500">
-                            {employee.id_number}
-                          </p>
-                        </div>
-                        <p className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
-                          {money(prorated)}
-                        </p>
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
-              <div className="border-t border-slate-100 p-3">
-                <Button
-                  className="h-9 w-full"
-                  disabled={loading || computed.length === 0}
-                  type="button"
-                  variant="outline"
-                  onClick={downloadAllStatements}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  Download all ({computed.length})
-                </Button>
-              </div>
-            </Card>
+                </CardContent>
+              </Card>
+            ) : view === "form" ? (
+              /* ───────────── FORM VIEW (one employee) ───────────── */
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+                {/* Employee list */}
+                <Card className="flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
+                    {loading ? (
+                      <li className="flex h-40 items-center justify-center text-sm text-slate-500">
+                        <Loader className="mr-2 h-4 w-4 animate-spin" />
+                        Loading 13th month...
+                      </li>
+                    ) : computed.length === 0 ? (
+                      <li className="flex h-40 items-center justify-center px-4 text-center text-sm text-slate-500">
+                        No employees match your search.
+                      </li>
+                    ) : (
+                      computed.map(({ employee, prorated }, i) => (
+                        <li key={employee.id}>
+                          <button
+                            className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
+                              i === selectedIndex
+                                ? "bg-blue-50"
+                                : "hover:bg-slate-50"
+                            }`}
+                            type="button"
+                            onClick={() => setSelectedId(employee.id)}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-slate-900">
+                                {getPayrollName(employee)}
+                              </p>
+                              <p className="font-mono text-xs text-slate-500">
+                                {employee.id_number}
+                              </p>
+                            </div>
+                            <p className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
+                              {money(prorated)}
+                            </p>
+                          </button>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                </Card>
 
-            <Card className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              {!current ? (
-                <div className="flex h-64 items-center justify-center text-sm text-slate-500">
-                  {loading ? "Loading..." : "Select an employee."}
-                </div>
-              ) : (
-                (() => {
-                  const stmt = statementOf(current);
-                  const url = statementDataUrl(stmt);
-
-                  return (
+                {/* Employee form */}
+                <Card className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  {!current ? (
+                    <div className="flex h-64 items-center justify-center text-sm text-slate-500">
+                      {loading ? "Loading..." : "Select an employee."}
+                    </div>
+                  ) : (
                     <div>
                       <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
                         <div className="min-w-0">
                           <h2 className="truncate text-base font-semibold text-slate-900">
-                            {stmt.name}
+                            {getPayrollName(current.employee)}
                           </h2>
                           <p className="text-xs text-slate-500">
-                            ID {stmt.idNumber} · {year} · {selectedIndex + 1} of{" "}
-                            {computed.length}
+                            ID {current.employee.id_number} · {year} ·{" "}
+                            {selectedIndex + 1} of {computed.length}
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
@@ -1530,6 +1352,7 @@ export default function ThirteenthMonthPage() {
                             onClick={() => goTo(selectedIndex - 1)}
                           >
                             <ChevronLeft className="h-4 w-4" />
+                            Prev
                           </Button>
                           <Button
                             className="h-9 px-3"
@@ -1538,55 +1361,272 @@ export default function ThirteenthMonthPage() {
                             variant="outline"
                             onClick={() => goTo(selectedIndex + 1)}
                           >
+                            Next
                             <ChevronRight className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            className="h-9 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
-                            type="button"
-                            onClick={() => downloadStatement(stmt, year)}
-                          >
-                            <Download className="mr-2 h-4 w-4" />
-                            JPG
                           </Button>
                         </div>
                       </div>
 
-                      <div className="flex justify-center overflow-auto bg-slate-50 p-4 sm:p-6">
-                        {url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            alt={`13th month statement of ${stmt.name}`}
-                            className="w-full max-w-[420px] border border-slate-200 bg-white shadow-sm"
-                            src={url}
+                      <div className="grid grid-cols-1 gap-6 p-4 sm:p-5 xl:grid-cols-[minmax(0,1fr)_280px]">
+                        <div className="min-w-0 space-y-6">
+                          <section>
+                            <SectionTitle>Employment</SectionTitle>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                              <label className="block">
+                                <span className="mb-1 block text-xs font-medium text-slate-600">
+                                  Start date
+                                </span>
+                                <Input
+                                  className="h-10"
+                                  type="date"
+                                  value={current.meta.start_date}
+                                  onChange={(e) =>
+                                    setMeta(
+                                      current.employee.id,
+                                      "start_date",
+                                      e.target.value,
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="block">
+                                <span className="mb-1 block text-xs font-medium text-slate-600">
+                                  End date
+                                </span>
+                                <Input
+                                  className="h-10"
+                                  type="date"
+                                  value={current.meta.end_date}
+                                  onChange={(e) =>
+                                    setMeta(
+                                      current.employee.id,
+                                      "end_date",
+                                      e.target.value,
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="block">
+                                <span className="mb-1 block text-xs font-medium text-slate-600">
+                                  Remarks
+                                </span>
+                                <Input
+                                  className="h-10"
+                                  maxLength={255}
+                                  value={current.meta.remarks}
+                                  onChange={(e) =>
+                                    setMeta(
+                                      current.employee.id,
+                                      "remarks",
+                                      e.target.value,
+                                    )
+                                  }
+                                />
+                              </label>
+                            </div>
+                          </section>
+
+                          <section>
+                            <SectionTitle>Amount per cut-off</SectionTitle>
+                            <div className="overflow-hidden rounded-xl border border-slate-200">
+                              <div className="grid grid-cols-[110px_1fr_1fr] bg-slate-100 text-xs font-semibold text-slate-700">
+                                <div className="px-3 py-2">Month</div>
+                                <div className="px-3 py-2 text-center">
+                                  1-15
+                                </div>
+                                <div className="px-3 py-2 text-center">
+                                  16-end
+                                </div>
+                              </div>
+                              {MONTHS.map((m, i) => (
+                                <div
+                                  key={m}
+                                  className="grid grid-cols-[110px_1fr_1fr] items-center border-t border-slate-100"
+                                >
+                                  <div className="px-3 py-1.5 text-sm text-slate-700">
+                                    {MONTHS_SHORT[i]}
+                                  </div>
+                                  <div className="px-2 py-1">
+                                    {renderSlotInput(
+                                      current.employee.id,
+                                      i + 1,
+                                      "1-15",
+                                      true,
+                                    )}
+                                  </div>
+                                  <div className="px-2 py-1">
+                                    {renderSlotInput(
+                                      current.employee.id,
+                                      i + 1,
+                                      "16-30",
+                                      true,
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </section>
+                        </div>
+
+                        {/* Live computation */}
+                        <aside className="h-fit space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 xl:sticky xl:top-4">
+                          <SectionTitle>Computation</SectionTitle>
+                          <ReadOnly
+                            label="Monthly rate"
+                            value={money(num(current.employee.salary))}
                           />
-                        ) : (
-                          <p className="text-sm text-slate-500">
-                            Unable to draw the statement.
-                          </p>
-                        )}
+                          <ReadOnly
+                            label="Sum of the year"
+                            value={money(current.total)}
+                          />
+                          <div className="rounded-lg bg-gradient-to-r from-blue-600 to-purple-600 px-4 py-3 text-white">
+                            <p className="text-xs text-blue-100">
+                              Pro-rated 13th month
+                            </p>
+                            <p className="text-2xl font-bold tabular-nums">
+                              ₱{money(current.prorated)}
+                            </p>
+                            <p className="mt-1 text-[11px] text-blue-100">
+                              {money(current.total)} ÷ 12
+                            </p>
+                          </div>
+                        </aside>
                       </div>
                     </div>
-                  );
-                })()
-              )}
-            </Card>
-          </div>
-        )}
+                  )}
+                </Card>
+              </div>
+            ) : (
+              /* ───────────── STATEMENT VIEW (image card per employee) ───────────── */
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+                <Card className="flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
+                    {loading ? (
+                      <li className="flex h-40 items-center justify-center text-sm text-slate-500">
+                        <Loader className="mr-2 h-4 w-4 animate-spin" />
+                        Loading 13th month...
+                      </li>
+                    ) : computed.length === 0 ? (
+                      <li className="flex h-40 items-center justify-center px-4 text-center text-sm text-slate-500">
+                        No employees match your search.
+                      </li>
+                    ) : (
+                      computed.map(({ employee, prorated }, i) => (
+                        <li key={employee.id}>
+                          <button
+                            className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
+                              i === selectedIndex
+                                ? "bg-blue-50"
+                                : "hover:bg-slate-50"
+                            }`}
+                            type="button"
+                            onClick={() => setSelectedId(employee.id)}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-slate-900">
+                                {getPayrollName(employee)}
+                              </p>
+                              <p className="font-mono text-xs text-slate-500">
+                                {employee.id_number}
+                              </p>
+                            </div>
+                            <p className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
+                              {money(prorated)}
+                            </p>
+                          </button>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                  <div className="border-t border-slate-100 p-3">
+                    <Button
+                      className="h-9 w-full"
+                      disabled={loading || computed.length === 0}
+                      type="button"
+                      variant="outline"
+                      onClick={downloadAllStatements}
+                    >
+                      <Download className="mr-2 h-4 w-4" />
+                      Download all ({computed.length})
+                    </Button>
+                  </div>
+                </Card>
 
-        {/* ── Guide (same as the sheet) ── */}
-        {/* <div className="rounded-2xl border border-yellow-300 bg-yellow-50 px-4 py-3 text-xs text-slate-700">
-          <p className="font-bold text-slate-900">
-            Guide: computation of 13th month pay (per cut-off basis)
-          </p>
-          <p className="mt-1">
-            13th month pay (per cut-off) = Basic pay − Leave without pay (LWOP)
-            − Tardiness. Pro-rated 13th month = sum of all cut-offs ÷ 12.
-          </p>
-          <p>
-            Excluded: overtime pay, allowances, bonuses, incentives, government
-            deductions. To be released on or before December 24.
-          </p>
-        </div> */}
+                <Card className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  {!current ? (
+                    <div className="flex h-64 items-center justify-center text-sm text-slate-500">
+                      {loading ? "Loading..." : "Select an employee."}
+                    </div>
+                  ) : (
+                    (() => {
+                      const stmt = statementOf(current);
+                      const url = statementDataUrl(stmt);
+
+                      return (
+                        <div>
+                          <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
+                            <div className="min-w-0">
+                              <h2 className="truncate text-base font-semibold text-slate-900">
+                                {stmt.name}
+                              </h2>
+                              <p className="text-xs text-slate-500">
+                                ID {stmt.idNumber} · {year} ·{" "}
+                                {selectedIndex + 1} of {computed.length}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <Button
+                                className="h-9 px-3"
+                                disabled={selectedIndex === 0}
+                                type="button"
+                                variant="outline"
+                                onClick={() => goTo(selectedIndex - 1)}
+                              >
+                                <ChevronLeft className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                className="h-9 px-3"
+                                disabled={selectedIndex >= computed.length - 1}
+                                type="button"
+                                variant="outline"
+                                onClick={() => goTo(selectedIndex + 1)}
+                              >
+                                <ChevronRight className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                className="h-9 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
+                                type="button"
+                                onClick={() => downloadStatement(stmt, year)}
+                              >
+                                <Download className="mr-2 h-4 w-4" />
+                                JPG
+                              </Button>
+                            </div>
+                          </div>
+
+                          <div className="flex justify-center overflow-auto bg-slate-50 p-4 sm:p-6">
+                            {url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                alt={`13th month statement of ${stmt.name}`}
+                                className="w-full max-w-[420px] border border-slate-200 bg-white shadow-sm"
+                                src={url}
+                              />
+                            ) : (
+                              <p className="text-sm text-slate-500">
+                                Unable to draw the statement.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()
+                  )}
+                </Card>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

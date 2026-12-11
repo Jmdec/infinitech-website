@@ -1,4 +1,3 @@
-// File: app/admin/final-pay/page.tsx
 "use client";
 
 import {
@@ -37,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { type Employee } from "@/components/admin/employee-types";
 import FinalPayHistory from "@/components/admin/final-pay-history";
+import FinalPayLogs from "@/components/admin/final-pay-logs";
 import { fetchPayrollEmployees } from "@/lib/api";
 import {
   PAGIBIG_AMOUNT,
@@ -85,7 +85,8 @@ import {
  *   SAVING
  *     Save draft = stored in the database, still editable.
  *     Finalize   = locked (view only). Unlock needs a reason. All actions are
- *                  logged in History.
+ *                  recorded in History (snapshots) and in Logs (who changed
+ *                  what: before -> after).
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const API = "/api/admin/thirteenth-month";
@@ -105,7 +106,7 @@ const BASE_WORKING_DAYS = 22;
 
 type Cutoff = "1-15" | "16-30";
 type View = "form" | "slip";
-type Tab = "final" | "history";
+type Tab = "final" | "history" | "logs";
 type StatusMode = "all" | "inactive" | "active";
 type ThirteenthSource = "manual" | "payroll" | "computed";
 
@@ -1122,6 +1123,7 @@ const VIEWS: { key: View; label: string }[] = [
 const TABS: { key: Tab; label: string }[] = [
   { key: "final", label: "Final pay" },
   { key: "history", label: "History" },
+  { key: "logs", label: "Logs" },
 ];
 
 export default function FinalPayPage() {
@@ -1134,6 +1136,7 @@ export default function FinalPayPage() {
   const [year, setYear] = useState(today.getFullYear());
   const [tab, setTab] = useState<Tab>("final");
   const [historyKey, setHistoryKey] = useState(0);
+  const [logsKey, setLogsKey] = useState(0);
   const [view, setView] = useState<View>("form");
   const [statusMode, setStatusMode] = useState<StatusMode>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -1904,10 +1907,17 @@ export default function FinalPayPage() {
               type="button"
               onClick={() => {
                 setTab(t.key);
+                // Remount so the tab always shows fresh data.
                 if (t.key === "history") setHistoryKey((k) => k + 1);
+                if (t.key === "logs") setLogsKey((k) => k + 1);
               }}
             >
               {t.label}
+              {t.key === "final" && dirty && (
+                <span className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                  unsaved
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -1915,6 +1925,8 @@ export default function FinalPayPage() {
 
       {tab === "history" ? (
         <FinalPayHistory key={historyKey} employees={employees} year={year} />
+      ) : tab === "logs" ? (
+        <FinalPayLogs key={logsKey} defaultYear={year} />
       ) : (
         <div className="w-full min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
           {/* ── Controls ── */}
@@ -1989,9 +2001,9 @@ export default function FinalPayPage() {
               </div>
 
               <p className="text-xs text-slate-500">
-                Save a draft any time. Finalize locks the final pay and logs it
-                in History. The last working day also updates the END DATE on
-                the 13th month sheet.
+                Save a draft any time. Finalize locks the final pay. Every
+                action is recorded in History and Logs. The last working day
+                also updates the END DATE on the 13th month sheet.
               </p>
             </div>
           </Card>
@@ -2223,7 +2235,7 @@ export default function FinalPayPage() {
                               This final pay is finalized (view only). Click{" "}
                               <span className="font-semibold">Unlock</span> to
                               edit it. A reason is required and it is logged in
-                              History.
+                              History and Logs.
                             </div>
                           )}
 

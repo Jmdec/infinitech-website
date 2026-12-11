@@ -43,6 +43,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { type Employee, getFullName } from "@/components/admin/employee-types";
+import CalendarLogs from "@/components/admin/calendar-logs";
 import {
   type CalendarEvent,
   type CalendarEventType,
@@ -478,6 +479,7 @@ export default function GeneralCalendarPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [pageTab, setPageTab] = useState<"calendar" | "logs">("calendar");
   const [view, setView] = useState<"calendar" | "week" | "list">("calendar");
   const [month, setMonth] = useState(startOfMonth(new Date()));
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
@@ -1300,698 +1302,736 @@ export default function GeneralCalendarPage() {
         </div>
       </header>
 
-      {/* Toolbar */}
-      <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="space-y-3 border-b border-slate-100 p-4 sm:p-5">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center">
-            <div
-              aria-label="Calendar view"
-              className="inline-flex shrink-0 self-start rounded-lg bg-slate-50 p-1"
-              role="tablist"
-              style={{ display: "inline-flex", gap: 4 }}
+      {/* Page tabs */}
+      <div className="rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
+        <div className="flex gap-1">
+          {(
+            [
+              ["calendar", "Calendar"],
+              ["logs", "Logs"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              className={`-mb-px border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                pageTab === key
+                  ? "border-blue-600 text-blue-600"
+                  : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+              type="button"
+              onClick={() => setPageTab(key)}
             >
-              {(
-                [
-                  ["calendar", "Month", CalendarDays],
-                  ["week", "Week", CalendarRange],
-                  ["list", "List", List],
-                ] as const
-              ).map(([key, label, Icon]) => (
-                <button
-                  key={key}
-                  aria-selected={view === key}
-                  className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${view === key ? "bg-white text-cyan-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
-                  role="tab"
-                  style={TAB_STYLE}
-                  onClick={() => setView(key)}
-                >
-                  <Icon className="h-4 w-4" /> {label}
-                </button>
-              ))}
-            </div>
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <Input
-                aria-label="Search events"
-                className="pl-9"
-                placeholder="Search by event, type, details, participant or department"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                aria-controls="calendar-filters"
-                aria-expanded={filtersOpen}
-                variant="outline"
-                onClick={() => setFiltersOpen((open) => !open)}
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {pageTab === "logs" ? (
+        <CalendarLogs />
+      ) : (
+        /* Toolbar */
+        <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="space-y-3 border-b border-slate-100 p-4 sm:p-5">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center">
+              <div
+                aria-label="Calendar view"
+                className="inline-flex shrink-0 self-start rounded-lg bg-slate-50 p-1"
+                role="tablist"
+                style={{ display: "inline-flex", gap: 4 }}
               >
-                <SlidersHorizontal className="h-4 w-4" /> Filters
-                {activeFilterCount > 0 && (
-                  <span className="ml-1 rounded-full bg-cyan-700 px-1.5 text-xs font-semibold text-white">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </Button>
-              {(activeFilterCount > 0 || search || hiddenTypeIds.size > 0) && (
-                <Button variant="ghost" onClick={clearFilters}>
-                  Clear
+                {(
+                  [
+                    ["calendar", "Month", CalendarDays],
+                    ["week", "Week", CalendarRange],
+                    ["list", "List", List],
+                  ] as const
+                ).map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    aria-selected={view === key}
+                    className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${view === key ? "bg-white text-cyan-800 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+                    role="tab"
+                    style={TAB_STYLE}
+                    onClick={() => setView(key)}
+                  >
+                    <Icon className="h-4 w-4" /> {label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <Input
+                  aria-label="Search events"
+                  className="pl-9"
+                  placeholder="Search by event, type, details, participant or department"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  aria-controls="calendar-filters"
+                  aria-expanded={filtersOpen}
+                  variant="outline"
+                  onClick={() => setFiltersOpen((open) => !open)}
+                >
+                  <SlidersHorizontal className="h-4 w-4" /> Filters
+                  {activeFilterCount > 0 && (
+                    <span className="ml-1 rounded-full bg-cyan-700 px-1.5 text-xs font-semibold text-white">
+                      {activeFilterCount}
+                    </span>
+                  )}
                 </Button>
-              )}
+                {(activeFilterCount > 0 ||
+                  search ||
+                  hiddenTypeIds.size > 0) && (
+                  <Button variant="ghost" onClick={clearFilters}>
+                    Clear
+                  </Button>
+                )}
+              </div>
             </div>
+
+            {filtersOpen && (
+              <div
+                className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-3"
+                id="calendar-filters"
+              >
+                <Field label="Participant">
+                  <Input
+                    placeholder="Name or employee ID"
+                    value={participantFilter}
+                    onChange={(event) =>
+                      setParticipantFilter(event.target.value)
+                    }
+                  />
+                </Field>
+                <Field label="From">
+                  <Input
+                    type="date"
+                    value={fromFilter}
+                    onChange={(event) => setFromFilter(event.target.value)}
+                  />
+                </Field>
+                <Field label="To">
+                  <Input
+                    min={fromFilter || undefined}
+                    type="date"
+                    value={toFilter}
+                    onChange={(event) => setToFilter(event.target.value)}
+                  />
+                </Field>
+              </div>
+            )}
           </div>
 
-          {filtersOpen && (
-            <div
-              className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:grid-cols-3"
-              id="calendar-filters"
-            >
-              <Field label="Participant">
-                <Input
-                  placeholder="Name or employee ID"
-                  value={participantFilter}
-                  onChange={(event) => setParticipantFilter(event.target.value)}
-                />
-              </Field>
-              <Field label="From">
-                <Input
-                  type="date"
-                  value={fromFilter}
-                  onChange={(event) => setFromFilter(event.target.value)}
-                />
-              </Field>
-              <Field label="To">
-                <Input
-                  min={fromFilter || undefined}
-                  type="date"
-                  value={toFilter}
-                  onChange={(event) => setToFilter(event.target.value)}
-                />
-              </Field>
-            </div>
-          )}
-        </div>
-
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-          {view === "week" ? (
-            /* ───────── WEEK PANEL ───────── */
-            <div className="min-w-0 self-stretch overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {format(weekDays[0], "MMM d")} –{" "}
-                  {format(weekDays[6], "MMM d, yyyy")}
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  <Button size="sm" variant="outline" onClick={goToday}>
-                    Today
-                  </Button>
-                  <Button
-                    aria-label="Previous week"
-                    size="icon"
-                    variant="outline"
-                    onClick={goPrev}
-                  >
-                    <ChevronLeft />
-                  </Button>
-                  <Button
-                    aria-label="Next week"
-                    size="icon"
-                    variant="outline"
-                    onClick={goNext}
-                  >
-                    <ChevronRight />
-                  </Button>
-                </div>
-              </div>
-
-              <div style={{ overflowX: "auto" }}>
-                <div style={{ minWidth: 640 }}>
-                  <div
-                    className="border-b border-slate-200 bg-slate-50/70"
-                    style={GRID_7}
-                  >
-                    {weekDays.map((day) => {
-                      const isToday = isSameDay(day, today);
-                      const isSelected = isSameDay(day, selectedDate);
-
-                      return (
-                        <button
-                          key={dateValue(day)}
-                          aria-pressed={isSelected}
-                          className={`py-2 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${isSelected ? "bg-cyan-50/70" : ""}`}
-                          style={{ minWidth: 0 }}
-                          onClick={() => setSelectedDate(day)}
-                        >
-                          <span className="block text-xs font-medium text-slate-500">
-                            {format(day, "EEE")}
-                          </span>
-                          <span
-                            className={`rounded-full text-sm tabular-nums ${isToday ? "bg-cyan-700 font-semibold text-white" : "text-slate-800"}`}
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              width: 28,
-                              height: 28,
-                              margin: "2px auto 0",
-                            }}
-                          >
-                            {format(day, "d")}
-                          </span>
-                        </button>
-                      );
-                    })}
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+            {view === "week" ? (
+              /* ───────── WEEK PANEL ───────── */
+              <div className="min-w-0 self-stretch overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    {format(weekDays[0], "MMM d")} –{" "}
+                    {format(weekDays[6], "MMM d, yyyy")}
+                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="outline" onClick={goToday}>
+                      Today
+                    </Button>
+                    <Button
+                      aria-label="Previous week"
+                      size="icon"
+                      variant="outline"
+                      onClick={goPrev}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <Button
+                      aria-label="Next week"
+                      size="icon"
+                      variant="outline"
+                      onClick={goNext}
+                    >
+                      <ChevronRight />
+                    </Button>
                   </div>
+                </div>
 
-                  <div style={{ position: "relative" }}>
+                <div style={{ overflowX: "auto" }}>
+                  <div style={{ minWidth: 640 }}>
                     <div
-                      style={{
-                        ...GRID_7,
-                        minHeight: Math.max(
-                          320,
-                          16 + weekLayout.rows * 26 + 16,
-                        ),
-                      }}
+                      className="border-b border-slate-200 bg-slate-50/70"
+                      style={GRID_7}
                     >
-                      {weekDays.map((day) => (
-                        <div
-                          key={dateValue(day)}
-                          className={`border-r border-slate-100 last:border-r-0 ${isSameDay(day, selectedDate) ? "bg-cyan-50/70" : ""}`}
-                          style={{ minWidth: 0 }}
-                        />
-                      ))}
-                    </div>
-
-                    <div
-                      style={{
-                        ...GRID_7,
-                        position: "absolute",
-                        left: 0,
-                        right: 0,
-                        top: 8,
-                        gridAutoRows: "22px",
-                        rowGap: 4,
-                        alignContent: "start",
-                        pointerEvents: "none",
-                      }}
-                    >
-                      {weekLayout.segments.map((seg) => {
-                        const st = styleOf(seg.event);
+                      {weekDays.map((day) => {
+                        const isToday = isSameDay(day, today);
+                        const isSelected = isSameDay(day, selectedDate);
 
                         return (
                           <button
-                            key={`${seg.event.id}-${seg.startCol}`}
-                            className={`px-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${st.bar} ${seg.clipStart ? "rounded-l-none" : `rounded-l border-l-[3px] ${st.border}`} ${seg.clipEnd ? "rounded-r-none" : "rounded-r"}`}
-                            style={{
-                              gridColumn: `${seg.startCol + 1} / ${seg.endCol + 2}`,
-                              gridRow: seg.lane + 1,
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 6,
-                              minWidth: 0,
-                              pointerEvents: "auto",
-                              marginLeft: seg.clipStart ? 0 : 4,
-                              marginRight: seg.clipEnd ? 0 : 4,
-                            }}
-                            title={barTitle(seg.event)}
-                            onClick={() => setSelectedEvent(seg.event)}
+                            key={dateValue(day)}
+                            aria-pressed={isSelected}
+                            className={`py-2 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${isSelected ? "bg-cyan-50/70" : ""}`}
+                            style={{ minWidth: 0 }}
+                            onClick={() => setSelectedDate(day)}
                           >
-                            {barLabel(seg)}
+                            <span className="block text-xs font-medium text-slate-500">
+                              {format(day, "EEE")}
+                            </span>
+                            <span
+                              className={`rounded-full text-sm tabular-nums ${isToday ? "bg-cyan-700 font-semibold text-white" : "text-slate-800"}`}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: 28,
+                                height: 28,
+                                margin: "2px auto 0",
+                              }}
+                            >
+                              {format(day, "d")}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
-                  </div>
-                </div>
-              </div>
 
-              {loading && (
-                <div className="flex items-center justify-center gap-2 border-t border-slate-100 p-6 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading events
-                </div>
-              )}
-              {!loading && weekLayout.segments.length === 0 && (
-                <p className="border-t border-slate-100 p-6 text-center text-sm text-slate-500">
-                  No events this week.
-                </p>
-              )}
-            </div>
-          ) : view === "calendar" ? (
-            /* ───────── MONTH PANEL ───────── */
-            <div className="min-w-0 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-                <h2 className="text-lg font-semibold text-slate-900">
-                  {format(month, "MMMM yyyy")}
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  <Button size="sm" variant="outline" onClick={goToday}>
-                    Today
-                  </Button>
-                  <Button
-                    aria-label="Previous month"
-                    size="icon"
-                    variant="outline"
-                    onClick={() => setMonth((value) => subMonths(value, 1))}
-                  >
-                    <ChevronLeft />
-                  </Button>
-                  <Button
-                    aria-label="Next month"
-                    size="icon"
-                    variant="outline"
-                    onClick={() => setMonth((value) => addMonths(value, 1))}
-                  >
-                    <ChevronRight />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <div className="min-w-[640px]">
-                  <div
-                    className="border-b border-slate-200 bg-slate-50/70"
-                    style={GRID_7}
-                  >
-                    {WEEKDAYS.map((day) => (
+                    <div style={{ position: "relative" }}>
                       <div
-                        key={day}
-                        className="py-2 text-center text-xs font-medium text-slate-500"
+                        style={{
+                          ...GRID_7,
+                          minHeight: Math.max(
+                            320,
+                            16 + weekLayout.rows * 26 + 16,
+                          ),
+                        }}
                       >
-                        {day}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="divide-y divide-slate-200">
-                    {weeks.map(
-                      ({ days, segments, overflow, rows }, weekIndex) => (
-                        <div
-                          key={weekIndex}
-                          className="relative"
-                          style={{
-                            minHeight: Math.max(
-                              128,
-                              48 + rows * 26 + 8 + (showTasks ? 26 : 0),
-                            ),
-                          }}
-                        >
+                        {weekDays.map((day) => (
                           <div
+                            key={dateValue(day)}
+                            className={`border-r border-slate-100 last:border-r-0 ${isSameDay(day, selectedDate) ? "bg-cyan-50/70" : ""}`}
+                            style={{ minWidth: 0 }}
+                          />
+                        ))}
+                      </div>
+
+                      <div
+                        style={{
+                          ...GRID_7,
+                          position: "absolute",
+                          left: 0,
+                          right: 0,
+                          top: 8,
+                          gridAutoRows: "22px",
+                          rowGap: 4,
+                          alignContent: "start",
+                          pointerEvents: "none",
+                        }}
+                      >
+                        {weekLayout.segments.map((seg) => {
+                          const st = styleOf(seg.event);
+
+                          return (
+                            <button
+                              key={`${seg.event.id}-${seg.startCol}`}
+                              className={`px-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${st.bar} ${seg.clipStart ? "rounded-l-none" : `rounded-l border-l-[3px] ${st.border}`} ${seg.clipEnd ? "rounded-r-none" : "rounded-r"}`}
+                              style={{
+                                gridColumn: `${seg.startCol + 1} / ${seg.endCol + 2}`,
+                                gridRow: seg.lane + 1,
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                minWidth: 0,
+                                pointerEvents: "auto",
+                                marginLeft: seg.clipStart ? 0 : 4,
+                                marginRight: seg.clipEnd ? 0 : 4,
+                              }}
+                              title={barTitle(seg.event)}
+                              onClick={() => setSelectedEvent(seg.event)}
+                            >
+                              {barLabel(seg)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {loading && (
+                  <div className="flex items-center justify-center gap-2 border-t border-slate-100 p-6 text-sm text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Loading events
+                  </div>
+                )}
+                {!loading && weekLayout.segments.length === 0 && (
+                  <p className="border-t border-slate-100 p-6 text-center text-sm text-slate-500">
+                    No events this week.
+                  </p>
+                )}
+              </div>
+            ) : view === "calendar" ? (
+              /* ───────── MONTH PANEL ───────── */
+              <div className="min-w-0 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    {format(month, "MMMM yyyy")}
+                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="outline" onClick={goToday}>
+                      Today
+                    </Button>
+                    <Button
+                      aria-label="Previous month"
+                      size="icon"
+                      variant="outline"
+                      onClick={() => setMonth((value) => subMonths(value, 1))}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <Button
+                      aria-label="Next month"
+                      size="icon"
+                      variant="outline"
+                      onClick={() => setMonth((value) => addMonths(value, 1))}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <div className="min-w-[640px]">
+                    <div
+                      className="border-b border-slate-200 bg-slate-50/70"
+                      style={GRID_7}
+                    >
+                      {WEEKDAYS.map((day) => (
+                        <div
+                          key={day}
+                          className="py-2 text-center text-xs font-medium text-slate-500"
+                        >
+                          {day}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="divide-y divide-slate-200">
+                      {weeks.map(
+                        ({ days, segments, overflow, rows }, weekIndex) => (
+                          <div
+                            key={weekIndex}
+                            className="relative"
                             style={{
-                              ...GRID_7,
                               minHeight: Math.max(
                                 128,
                                 48 + rows * 26 + 8 + (showTasks ? 26 : 0),
                               ),
                             }}
                           >
-                            {days.map((day) => {
-                              const inMonth = isSameMonth(day, month);
-                              const isToday = isSameDay(day, today);
-                              const isSelected = isSameDay(day, selectedDate);
-                              const taskCount = taskCounts[dateValue(day)];
-                              const isWeekend =
-                                day.getDay() === 0 || day.getDay() === 6;
-
-                              return (
-                                <div
-                                  key={dateValue(day)}
-                                  className={`relative border-r border-slate-100 p-1.5 last:border-r-0 sm:p-2 ${!inMonth ? "bg-slate-50/70" : ""} ${isSelected ? "bg-cyan-50/60" : ""}`}
-                                >
-                                  <button
-                                    aria-label={`View events for ${format(day, "MMMM d, yyyy")}`}
-                                    aria-pressed={isSelected}
-                                    className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${isToday ? "bg-cyan-700 font-semibold text-white" : inMonth ? "text-slate-800 hover:bg-slate-50" : "text-slate-400"} ${isSelected && !isToday ? "ring-2 ring-cyan-600" : ""}`}
-                                    onClick={() => setSelectedDate(day)}
-                                  >
-                                    {format(day, "d")}
-                                  </button>
-                                  {inMonth &&
-                                    showTasks &&
-                                    taskCount &&
-                                    !isWeekend && (
-                                      <button
-                                        className="absolute bottom-1.5 left-1.5 right-1.5 truncate rounded-md bg-indigo-50 px-1.5 py-0.5 text-left text-[11px] font-medium text-indigo-800 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
-                                        onClick={() => {
-                                          setSelectedDate(day);
-                                          setTasksDialogOpen(true);
-                                        }}
-                                        title={`${taskCount.tasks} ${taskCount.tasks === 1 ? "task" : "tasks"} · ${pluralPeople(taskCount.people)}${
-                                          taskCount.names?.length
-                                            ? `\n${taskCount.names.join("\n")}${
-                                                taskCount.people >
-                                                taskCount.names.length
-                                                  ? `\n+${taskCount.people - taskCount.names.length} more`
-                                                  : ""
-                                              }`
-                                            : ""
-                                        }`}
-                                        type="button"
-                                      >
-                                        {taskChipLabel(taskCount)}
-                                      </button>
-                                    )}
-                                </div>
-                              );
-                            })}
-                          </div>
-
-                          <div
-                            style={{
-                              ...GRID_7,
-                              position: "absolute",
-                              top: 40,
-                              left: 0,
-                              right: 0,
-                              gridAutoRows: "22px",
-                              rowGap: 4,
-                              alignContent: "start",
-                              pointerEvents: "none",
-                            }}
-                          >
-                            {segments
-                              .filter((segment) => segment.lane < MAX_LANES)
-                              .map((segment) => {
-                                const st = styleOf(segment.event);
+                            <div
+                              style={{
+                                ...GRID_7,
+                                minHeight: Math.max(
+                                  128,
+                                  48 + rows * 26 + 8 + (showTasks ? 26 : 0),
+                                ),
+                              }}
+                            >
+                              {days.map((day) => {
+                                const inMonth = isSameMonth(day, month);
+                                const isToday = isSameDay(day, today);
+                                const isSelected = isSameDay(day, selectedDate);
+                                const taskCount = taskCounts[dateValue(day)];
+                                const isWeekend =
+                                  day.getDay() === 0 || day.getDay() === 6;
 
                                 return (
-                                  <button
-                                    key={`${segment.event.id}-${segment.startCol}`}
-                                    aria-label={barTitle(segment.event)}
-                                    className={`px-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${st.bar} ${segment.clipStart ? "rounded-l-none" : `rounded-l border-l-[3px] ${st.border}`} ${segment.clipEnd ? "rounded-r-none" : "rounded-r"}`}
-                                    style={{
-                                      gridColumn: `${segment.startCol + 1} / ${segment.endCol + 2}`,
-                                      gridRow: segment.lane + 1,
-                                      display: "flex",
-                                      alignItems: "center",
-                                      gap: 6,
-                                      minWidth: 0,
-                                      pointerEvents: "auto",
-                                      marginLeft: segment.clipStart ? 0 : 4,
-                                      marginRight: segment.clipEnd ? 0 : 4,
-                                    }}
-                                    title={barTitle(segment.event)}
-                                    onClick={() =>
-                                      setSelectedEvent(segment.event)
-                                    }
+                                  <div
+                                    key={dateValue(day)}
+                                    className={`relative border-r border-slate-100 p-1.5 last:border-r-0 sm:p-2 ${!inMonth ? "bg-slate-50/70" : ""} ${isSelected ? "bg-cyan-50/60" : ""}`}
                                   >
-                                    {!segment.clipStart && barLabel(segment)}
-                                  </button>
+                                    <button
+                                      aria-label={`View events for ${format(day, "MMMM d, yyyy")}`}
+                                      aria-pressed={isSelected}
+                                      className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${isToday ? "bg-cyan-700 font-semibold text-white" : inMonth ? "text-slate-800 hover:bg-slate-50" : "text-slate-400"} ${isSelected && !isToday ? "ring-2 ring-cyan-600" : ""}`}
+                                      onClick={() => setSelectedDate(day)}
+                                    >
+                                      {format(day, "d")}
+                                    </button>
+                                    {inMonth &&
+                                      showTasks &&
+                                      taskCount &&
+                                      !isWeekend && (
+                                        <button
+                                          className="absolute bottom-1.5 left-1.5 right-1.5 truncate rounded-md bg-indigo-50 px-1.5 py-0.5 text-left text-[11px] font-medium text-indigo-800 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+                                          onClick={() => {
+                                            setSelectedDate(day);
+                                            setTasksDialogOpen(true);
+                                          }}
+                                          title={`${taskCount.tasks} ${taskCount.tasks === 1 ? "task" : "tasks"} · ${pluralPeople(taskCount.people)}${
+                                            taskCount.names?.length
+                                              ? `\n${taskCount.names.join("\n")}${
+                                                  taskCount.people >
+                                                  taskCount.names.length
+                                                    ? `\n+${taskCount.people - taskCount.names.length} more`
+                                                    : ""
+                                                }`
+                                              : ""
+                                          }`}
+                                          type="button"
+                                        >
+                                          {taskChipLabel(taskCount)}
+                                        </button>
+                                      )}
+                                  </div>
                                 );
                               })}
-                            {overflow.map((count, dayIndex) =>
-                              count > 0 ? (
-                                <button
-                                  key={`overflow-${weekIndex}-${dayIndex}`}
-                                  className="truncate px-1 text-left text-xs font-medium text-cyan-700 hover:underline"
-                                  style={{
-                                    gridColumn: dayIndex + 1,
-                                    gridRow: MAX_LANES + 1,
-                                    minWidth: 0,
-                                    pointerEvents: "auto",
-                                  }}
-                                  onClick={() =>
-                                    setSelectedDate(days[dayIndex])
-                                  }
-                                >
-                                  +{count} more
-                                </button>
-                              ) : null,
-                            )}
-                          </div>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                </div>
-              </div>
-              {loading && (
-                <div className="flex items-center justify-center gap-2 border-t border-slate-100 p-6 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading events
-                </div>
-              )}
-              {!loading && filteredEvents.length === 0 && (
-                <p className="border-t border-slate-100 p-6 text-center text-sm text-slate-500">
-                  No events match these filters.
-                </p>
-              )}
-            </div>
-          ) : (
-            /* ───────── LIST PANEL ───────── */
-            <div className="min-w-0 overflow-hidden">
-              <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-                <h2 className="font-semibold text-slate-900">
-                  Events{" "}
-                  <span className="font-normal text-slate-500">
-                    ({filteredEvents.length})
-                  </span>
-                </h2>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSortAscending((current) => !current)}
-                >
-                  Start date:{" "}
-                  {sortAscending ? "earliest first" : "latest first"}
-                </Button>
-              </div>
+                            </div>
 
-              {loading ? (
-                <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading events
-                </div>
-              ) : visibleEvents.length === 0 ? (
-                <div className="px-4 py-14 text-center">
-                  <p className="font-medium text-slate-900">No events found</p>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Try a different search, or add a new event.
-                  </p>
-                  {(activeFilterCount > 0 ||
-                    search ||
-                    hiddenTypeIds.size > 0) && (
-                    <Button
-                      className="mt-4"
-                      variant="outline"
-                      onClick={clearFilters}
-                    >
-                      Clear filters
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <>
-                  {/* Desktop table */}
-                  <div className="hidden md:block">
-                    <table className="w-full table-fixed text-left text-sm">
-                      <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
-                        <tr>
-                          <th className="w-[28%] px-4 py-2.5 font-medium">
-                            Event
-                          </th>
-                          <th className="w-[14%] px-3 py-2.5 font-medium">
-                            Type
-                          </th>
-                          <th className="w-[20%] px-3 py-2.5 font-medium">
-                            Dates
-                          </th>
-                          <th className="w-[16%] px-3 py-2.5 font-medium">
-                            Time
-                          </th>
-                          <th className="w-[12%] px-3 py-2.5 font-medium">
-                            Participants
-                          </th>
-                          <th className="w-[96px] px-4 py-2.5 text-right font-medium">
-                            <span className="sr-only">Actions</span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {visibleEvents.map((event) => {
-                          const typeName = typeNameOf(event);
-
-                          return (
-                            <tr
-                              key={`${event.id}-${event.start_date}`}
-                              className="align-middle text-slate-700 hover:bg-slate-50/60"
+                            <div
+                              style={{
+                                ...GRID_7,
+                                position: "absolute",
+                                top: 40,
+                                left: 0,
+                                right: 0,
+                                gridAutoRows: "22px",
+                                rowGap: 4,
+                                alignContent: "start",
+                                pointerEvents: "none",
+                              }}
                             >
-                              <td className="px-4 py-3">
-                                <p className="truncate font-medium text-slate-900">
-                                  {event.title}
-                                </p>
-                                {event.particulars && (
-                                  <p
-                                    className="truncate text-xs text-slate-500"
-                                    title={event.particulars}
-                                  >
-                                    {event.particulars}
-                                  </p>
-                                )}
-                              </td>
-                              <td className="px-3 py-3">
-                                {typeName ? (
-                                  <span
-                                    className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium ${styleOf(event).chip}`}
-                                  >
-                                    {typeName}
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-400">—</span>
-                                )}
-                              </td>
-                              <td className="px-3 py-3">
-                                <p className="truncate">
-                                  {formatRange(
-                                    event.start_date,
-                                    event.end_date,
-                                  )}
-                                </p>
-                              </td>
-                              <td className="px-3 py-3">
-                                <span className="inline-flex items-center gap-1.5 text-slate-600">
-                                  <Clock className="h-3.5 w-3.5 text-slate-400" />
-                                  {eventTimeLabel(event)}
-                                </span>
-                              </td>
-                              <td className="px-3 py-3">
-                                <span className="inline-flex items-center gap-1.5 text-slate-600">
-                                  <Users className="h-3.5 w-3.5 text-slate-400" />
-                                  {event.participant_ids.length}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setSelectedEvent(event)}
-                                >
-                                  Details
-                                </Button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                              {segments
+                                .filter((segment) => segment.lane < MAX_LANES)
+                                .map((segment) => {
+                                  const st = styleOf(segment.event);
 
-                  {/* Mobile cards */}
-                  <ul className="divide-y divide-slate-100 md:hidden">
-                    {visibleEvents.map((event) => (
-                      <li key={`${event.id}-${event.start_date}`}>
-                        <button
-                          className="flex w-full flex-col gap-0.5 p-4 text-left hover:bg-slate-50"
-                          onClick={() => setSelectedEvent(event)}
-                        >
-                          <span className="font-medium text-slate-900">
-                            {event.title}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {typeNameOf(event) ? `${typeNameOf(event)} · ` : ""}
-                            {formatRange(
-                              event.start_date,
-                              event.end_date,
-                            )} · {eventTimeLabel(event)}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {pluralParticipants(event.participant_ids.length)}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm">
-                    <span className="text-slate-500">
-                      Showing {(page - 1) * PAGE_SIZE + 1}–
-                      {Math.min(page * PAGE_SIZE, filteredEvents.length)} of{" "}
-                      {filteredEvents.length}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-500">
-                        Page {page} of {pages}
-                      </span>
-                      <Button
-                        disabled={page <= 1}
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPage((current) => current - 1)}
-                      >
-                        Previous
-                      </Button>
-                      <Button
-                        disabled={page >= pages}
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPage((current) => current + 1)}
-                      >
-                        Next
-                      </Button>
+                                  return (
+                                    <button
+                                      key={`${segment.event.id}-${segment.startCol}`}
+                                      aria-label={barTitle(segment.event)}
+                                      className={`px-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-600 ${st.bar} ${segment.clipStart ? "rounded-l-none" : `rounded-l border-l-[3px] ${st.border}`} ${segment.clipEnd ? "rounded-r-none" : "rounded-r"}`}
+                                      style={{
+                                        gridColumn: `${segment.startCol + 1} / ${segment.endCol + 2}`,
+                                        gridRow: segment.lane + 1,
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 6,
+                                        minWidth: 0,
+                                        pointerEvents: "auto",
+                                        marginLeft: segment.clipStart ? 0 : 4,
+                                        marginRight: segment.clipEnd ? 0 : 4,
+                                      }}
+                                      title={barTitle(segment.event)}
+                                      onClick={() =>
+                                        setSelectedEvent(segment.event)
+                                      }
+                                    >
+                                      {!segment.clipStart && barLabel(segment)}
+                                    </button>
+                                  );
+                                })}
+                              {overflow.map((count, dayIndex) =>
+                                count > 0 ? (
+                                  <button
+                                    key={`overflow-${weekIndex}-${dayIndex}`}
+                                    className="truncate px-1 text-left text-xs font-medium text-cyan-700 hover:underline"
+                                    style={{
+                                      gridColumn: dayIndex + 1,
+                                      gridRow: MAX_LANES + 1,
+                                      minWidth: 0,
+                                      pointerEvents: "auto",
+                                    }}
+                                    onClick={() =>
+                                      setSelectedDate(days[dayIndex])
+                                    }
+                                  >
+                                    +{count} more
+                                  </button>
+                                ) : null,
+                              )}
+                            </div>
+                          </div>
+                        ),
+                      )}
                     </div>
                   </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* ───────── RIGHT SIDEBAR ───────── */}
-          <aside className="w-full space-y-4 self-start justify-self-end p-4 xl:w-[340px] xl:pl-0">
-            {/* Event type filter */}
-            {legendItems.length > 0 && (
-              <div
-                aria-label="Event types"
-                className="rounded-xl border border-slate-200 bg-white p-4"
-                role="group"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-semibold text-slate-900">Event types</h2>
-                  {hiddenTypeIds.size > 0 && (
-                    <button
-                      className="text-xs font-medium text-cyan-700 hover:underline"
-                      type="button"
-                      onClick={() => setHiddenTypeIds(new Set())}
-                    >
-                      Show all
-                    </button>
-                  )}
                 </div>
-                <div className="mt-3 space-y-1">
-                  {legendItems.map((item) => {
-                    const checked = !hiddenTypeIds.has(item.key);
+                {loading && (
+                  <div className="flex items-center justify-center gap-2 border-t border-slate-100 p-6 text-sm text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Loading events
+                  </div>
+                )}
+                {!loading && filteredEvents.length === 0 && (
+                  <p className="border-t border-slate-100 p-6 text-center text-sm text-slate-500">
+                    No events match these filters.
+                  </p>
+                )}
+              </div>
+            ) : (
+              /* ───────── LIST PANEL ───────── */
+              <div className="min-w-0 overflow-hidden">
+                <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                  <h2 className="font-semibold text-slate-900">
+                    Events{" "}
+                    <span className="font-normal text-slate-500">
+                      ({filteredEvents.length})
+                    </span>
+                  </h2>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSortAscending((current) => !current)}
+                  >
+                    Start date:{" "}
+                    {sortAscending ? "earliest first" : "latest first"}
+                  </Button>
+                </div>
 
-                    return (
-                      <label
-                        key={item.key}
-                        className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                {loading ? (
+                  <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Loading events
+                  </div>
+                ) : visibleEvents.length === 0 ? (
+                  <div className="px-4 py-14 text-center">
+                    <p className="font-medium text-slate-900">
+                      No events found
+                    </p>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Try a different search, or add a new event.
+                    </p>
+                    {(activeFilterCount > 0 ||
+                      search ||
+                      hiddenTypeIds.size > 0) && (
+                      <Button
+                        className="mt-4"
+                        variant="outline"
+                        onClick={clearFilters}
                       >
-                        <input
-                          checked={checked}
-                          className="peer sr-only"
-                          type="checkbox"
-                          onChange={() => toggleType(item.key)}
-                        />
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-600 ${checked ? `${item.style.dot} border-transparent` : "border-slate-300 bg-white"}`}
+                        Clear filters
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* Desktop table */}
+                    <div className="hidden md:block">
+                      <table className="w-full table-fixed text-left text-sm">
+                        <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
+                          <tr>
+                            <th className="w-[28%] px-4 py-2.5 font-medium">
+                              Event
+                            </th>
+                            <th className="w-[14%] px-3 py-2.5 font-medium">
+                              Type
+                            </th>
+                            <th className="w-[20%] px-3 py-2.5 font-medium">
+                              Dates
+                            </th>
+                            <th className="w-[16%] px-3 py-2.5 font-medium">
+                              Time
+                            </th>
+                            <th className="w-[12%] px-3 py-2.5 font-medium">
+                              Participants
+                            </th>
+                            <th className="w-[96px] px-4 py-2.5 text-right font-medium">
+                              <span className="sr-only">Actions</span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {visibleEvents.map((event) => {
+                            const typeName = typeNameOf(event);
+
+                            return (
+                              <tr
+                                key={`${event.id}-${event.start_date}`}
+                                className="align-middle text-slate-700 hover:bg-slate-50/60"
+                              >
+                                <td className="px-4 py-3">
+                                  <p className="truncate font-medium text-slate-900">
+                                    {event.title}
+                                  </p>
+                                  {event.particulars && (
+                                    <p
+                                      className="truncate text-xs text-slate-500"
+                                      title={event.particulars}
+                                    >
+                                      {event.particulars}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {typeName ? (
+                                    <span
+                                      className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium ${styleOf(event).chip}`}
+                                    >
+                                      {typeName}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">—</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3">
+                                  <p className="truncate">
+                                    {formatRange(
+                                      event.start_date,
+                                      event.end_date,
+                                    )}
+                                  </p>
+                                </td>
+                                <td className="px-3 py-3">
+                                  <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                                    {eventTimeLabel(event)}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-3">
+                                  <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                    <Users className="h-3.5 w-3.5 text-slate-400" />
+                                    {event.participant_ids.length}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setSelectedEvent(event)}
+                                  >
+                                    Details
+                                  </Button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Mobile cards */}
+                    <ul className="divide-y divide-slate-100 md:hidden">
+                      {visibleEvents.map((event) => (
+                        <li key={`${event.id}-${event.start_date}`}>
+                          <button
+                            className="flex w-full flex-col gap-0.5 p-4 text-left hover:bg-slate-50"
+                            onClick={() => setSelectedEvent(event)}
+                          >
+                            <span className="font-medium text-slate-900">
+                              {event.title}
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              {typeNameOf(event)
+                                ? `${typeNameOf(event)} · `
+                                : ""}
+                              {formatRange(event.start_date, event.end_date)} ·{" "}
+                              {eventTimeLabel(event)}
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              {pluralParticipants(event.participant_ids.length)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm">
+                      <span className="text-slate-500">
+                        Showing {(page - 1) * PAGE_SIZE + 1}–
+                        {Math.min(page * PAGE_SIZE, filteredEvents.length)} of{" "}
+                        {filteredEvents.length}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-500">
+                          Page {page} of {pages}
+                        </span>
+                        <Button
+                          disabled={page <= 1}
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setPage((current) => current - 1)}
                         >
-                          {checked && <Check className="h-3 w-3 text-white" />}
-                        </span>
-                        <span
-                          className={`flex-1 truncate ${checked ? "" : "text-slate-400"}`}
+                          Previous
+                        </Button>
+                        <Button
+                          disabled={page >= pages}
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setPage((current) => current + 1)}
                         >
-                          {item.name}
-                        </span>
-                        <span className="text-xs text-slate-400">
-                          {item.key === TASKS_KEY
-                            ? ""
-                            : (typeCounts.get(item.key) ?? 0)}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
+                          Next
+                        </Button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
-            {view !== "list" && (
-              <>
-                {/* <div className="rounded-xl border border-slate-200 bg-white p-4">
+            {/* ───────── RIGHT SIDEBAR ───────── */}
+            <aside className="w-full space-y-4 self-start justify-self-end p-4 xl:w-[340px] xl:pl-0">
+              {/* Event type filter */}
+              {legendItems.length > 0 && (
+                <div
+                  aria-label="Event types"
+                  className="rounded-xl border border-slate-200 bg-white p-4"
+                  role="group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-semibold text-slate-900">
+                      Event types
+                    </h2>
+                    {hiddenTypeIds.size > 0 && (
+                      <button
+                        className="text-xs font-medium text-cyan-700 hover:underline"
+                        type="button"
+                        onClick={() => setHiddenTypeIds(new Set())}
+                      >
+                        Show all
+                      </button>
+                    )}
+                  </div>
+                  <div className="mt-3 space-y-1">
+                    {legendItems.map((item) => {
+                      const checked = !hiddenTypeIds.has(item.key);
+
+                      return (
+                        <label
+                          key={item.key}
+                          className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                        >
+                          <input
+                            checked={checked}
+                            className="peer sr-only"
+                            type="checkbox"
+                            onChange={() => toggleType(item.key)}
+                          />
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-cyan-600 ${checked ? `${item.style.dot} border-transparent` : "border-slate-300 bg-white"}`}
+                          >
+                            {checked && (
+                              <Check className="h-3 w-3 text-white" />
+                            )}
+                          </span>
+                          <span
+                            className={`flex-1 truncate ${checked ? "" : "text-slate-400"}`}
+                          >
+                            {item.name}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            {item.key === TASKS_KEY
+                              ? ""
+                              : (typeCounts.get(item.key) ?? 0)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {view !== "list" && (
+                <>
+                  {/* <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h2 className="font-semibold text-slate-900">
@@ -2028,43 +2068,44 @@ export default function GeneralCalendarPage() {
                   )}
                 </div> */}
 
-                {showTasks && <DayTasksCard date={selectedDayValue} />}
+                  {showTasks && <DayTasksCard date={selectedDayValue} />}
 
-                <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <h2 className="font-semibold text-slate-900">Upcoming</h2>
-                  {upcomingEvents.length === 0 ? (
-                    <p className="mt-2 text-sm text-slate-500">
-                      No upcoming events.
-                    </p>
-                  ) : (
-                    <div className="mt-3 divide-y divide-slate-100">
-                      {upcomingEvents.map((event) => (
-                        <EventRow
-                          key={`${event.id}-${event.start_date}`}
-                          showDate
-                          dotClass={styleOf(event).dot}
-                          event={event}
-                          typeName={typeNameOf(event)}
-                          onOpen={setSelectedEvent}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {filteredEvents.filter((e) => e.end_date >= todayValue)
-                    .length > 5 && (
-                    <button
-                      className="mt-3 text-sm font-medium text-cyan-700 hover:underline"
-                      onClick={() => setView("list")}
-                    >
-                      See all events
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </aside>
-        </div>
-      </Card>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4">
+                    <h2 className="font-semibold text-slate-900">Upcoming</h2>
+                    {upcomingEvents.length === 0 ? (
+                      <p className="mt-2 text-sm text-slate-500">
+                        No upcoming events.
+                      </p>
+                    ) : (
+                      <div className="mt-3 divide-y divide-slate-100">
+                        {upcomingEvents.map((event) => (
+                          <EventRow
+                            key={`${event.id}-${event.start_date}`}
+                            showDate
+                            dotClass={styleOf(event).dot}
+                            event={event}
+                            typeName={typeNameOf(event)}
+                            onOpen={setSelectedEvent}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {filteredEvents.filter((e) => e.end_date >= todayValue)
+                      .length > 5 && (
+                      <button
+                        className="mt-3 text-sm font-medium text-cyan-700 hover:underline"
+                        onClick={() => setView("list")}
+                      >
+                        See all events
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </aside>
+          </div>
+        </Card>
+      )}
 
       {/* Add / edit event */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
