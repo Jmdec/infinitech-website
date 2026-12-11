@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import QuotationsLogs from "@/components/admin/quotations-logs";
 
 /* ── Company (fixed letterhead) ── */
 const COMPANY = {
@@ -128,6 +129,8 @@ const ACTION_STYLE: Record<HistoryAction, string> = {
   Deleted: "bg-red-50 text-red-700 ring-red-600/20",
 };
 const HISTORY_FILTERS = ["All", "Created", "Updated", "Downloaded", "Deleted"];
+
+type PageTab = "quotations" | "history" | "logs";
 
 /* ── Helpers ── */
 const dateTime = (iso: string) =>
@@ -348,7 +351,7 @@ export default function QuotationPage() {
   const [toDelete, setToDelete] = useState<QuotationRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [tab, setTab] = useState<"quotations" | "history">("quotations");
+  const [tab, setTab] = useState<PageTab>("quotations");
   const [history, setHistory] = useState<HistoryRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyFilter, setHistoryFilter] = useState("All");
@@ -499,7 +502,7 @@ export default function QuotationPage() {
     }
   };
 
-  // Records the download in History, then opens the print / save-as-PDF dialog.
+  // Records the download in History + Logs, then opens the print / save-as-PDF dialog.
   const printQuotation = () => {
     if (!form?.id) {
       toast.error("Save the quotation first so the download is recorded.");
@@ -1178,6 +1181,7 @@ export default function QuotationPage() {
             [
               ["quotations", "Quotations"],
               ["history", "History"],
+              ["logs", "Logs"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -1328,7 +1332,7 @@ export default function QuotationPage() {
               )}
             </Card>
           </>
-        ) : (
+        ) : tab === "history" ? (
           <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -1421,6 +1425,8 @@ export default function QuotationPage() {
               </div>
             )}
           </Card>
+        ) : (
+          <QuotationsLogs />
         )}
       </div>
 

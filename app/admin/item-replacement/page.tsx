@@ -1,5 +1,5 @@
 // File: app/admin/item-replacement/page.tsx
-import ReplacementRequestsPanel from "./replacement-requests-panel";
+import ItemReplacementTabs from "./item-replacement-tabs";
 
 export const metadata = { title: "Item Replacement Requests" };
 
@@ -16,7 +16,7 @@ export default function ItemReplacementPage() {
         </p>
       </div>
       <div className="rounded-lg border border-slate-200 bg-white">
-        <ReplacementRequestsPanel />
+        <ItemReplacementTabs />
       </div>
     </div>
   );

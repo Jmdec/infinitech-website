@@ -6,7 +6,6 @@ import toast from "react-hot-toast";
 import {
   ArrowLeft,
   FileText,
-  History as HistoryIcon,
   Loader,
   Pencil,
   Plus,
@@ -27,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import InvoiceLogs from "@/components/admin/invoice-logs";
 
 /* ── Company (fixed letterhead) ── */
 const COMPANY = {
@@ -113,34 +113,7 @@ type Form = {
   status: Status;
 };
 
-type HistoryAction = "Created" | "Updated" | "Downloaded" | "Deleted";
-type HistoryRecord = {
-  id: number;
-  invoice_id: number | null;
-  invoice_no: string;
-  client_name: string;
-  action: HistoryAction;
-  user_name: string | null;
-  created_at: string;
-};
-const ACTION_STYLE: Record<HistoryAction, string> = {
-  Created: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
-  Updated: "bg-sky-50 text-sky-800 ring-sky-600/20",
-  Downloaded: "bg-violet-50 text-violet-800 ring-violet-600/20",
-  Deleted: "bg-red-50 text-red-700 ring-red-600/20",
-};
-const HISTORY_FILTERS = ["All", "Created", "Updated", "Downloaded", "Deleted"];
-
 /* ── Helpers ── */
-const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString("en-PH", {
-    timeZone: "Asia/Manila",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 const today = () => new Date().toLocaleDateString("en-CA");
 const addDays = (ymd: string, days: number) => {
   const d = new Date(`${ymd}T00:00:00`);
@@ -361,10 +334,7 @@ export default function InvoicePage() {
   const [toDelete, setToDelete] = useState<InvoiceRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [tab, setTab] = useState<"invoices" | "history">("invoices");
-  const [history, setHistory] = useState<HistoryRecord[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyFilter, setHistoryFilter] = useState("All");
+  const [tab, setTab] = useState<"invoices" | "logs">("invoices");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -388,33 +358,16 @@ export default function InvoicePage() {
     void load();
   }, [router, load]);
 
-  const loadHistory = useCallback(async () => {
-    setHistoryLoading(true);
-    try {
-      const data = await readJson<{ data: HistoryRecord[] }>(
-        await adminFetch("/api/admin/invoices/history"),
-      );
-      setHistory(data.data);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to load history.");
-    } finally {
-      setHistoryLoading(false);
-    }
-  }, []);
-
-  // Refresh whenever the History tab is shown (also when coming back from an invoice).
-  const inListView = form === null;
-  useEffect(() => {
-    if (tab === "history" && inListView) void loadHistory();
-  }, [tab, inListView, loadHistory]);
-
-  const shownHistory = useMemo(
-    () =>
-      history.filter(
-        (h) => historyFilter === "All" || h.action === historyFilter,
-      ),
-    [history, historyFilter],
+  // Ids of invoices that still exist (the Logs tab shows "Open" only for these).
+  const existingIds = useMemo(
+    () => new Set(invoices.map((i) => i.id)),
+    [invoices],
   );
+
+  const openFromLogs = (invoiceId: number) => {
+    const inv = invoices.find((i) => i.id === invoiceId);
+    if (inv) setForm(fromRecord(inv));
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -506,7 +459,7 @@ export default function InvoicePage() {
     }
   };
 
-  // Records the download in History, then opens the print / save-as-PDF dialog.
+  // Records the download in the logs, then opens the print / save-as-PDF dialog.
   const printInvoice = () => {
     if (!form?.id) {
       toast.error("Save the invoice first so the download is recorded.");
@@ -905,13 +858,13 @@ export default function InvoicePage() {
                     aria-label="Discount"
                     value={form.discount}
                     onChange={(e) => set("discount", e.target.value)}
-                  />{" "}
-                </div>{" "}
+                  />
+                </div>
                 <div>
                   <label className={labelCls}>
                     Downpayment{" "}
                     <span className="text-slate-400">(optional)</span>
-                  </label>{" "}
+                  </label>
                   <Input
                     inputMode="decimal"
                     className="text-right tabular-nums"
@@ -1241,7 +1194,7 @@ export default function InvoicePage() {
           {(
             [
               ["invoices", "Invoices"],
-              ["history", "History"],
+              ["logs", "Logs"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -1393,96 +1346,8 @@ export default function InvoicePage() {
             </Card>
           </>
         ) : (
-          <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <HistoryIcon className="h-4 w-4 text-slate-500" />
-                Created and downloaded files
-              </div>
-              <select
-                aria-label="Filter by action"
-                className="h-9 rounded-md border border-input bg-white px-3 text-sm sm:w-44"
-                value={historyFilter}
-                onChange={(e) => setHistoryFilter(e.target.value)}
-              >
-                {HISTORY_FILTERS.map((a) => (
-                  <option key={a} value={a}>
-                    {a === "All" ? "All actions" : a}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {historyLoading ? (
-              <div className="flex items-center justify-center gap-2 p-12 text-sm text-slate-500">
-                <Loader className="h-4 w-4 animate-spin" /> Loading history
-              </div>
-            ) : shownHistory.length === 0 ? (
-              <div className="px-4 py-14 text-center text-sm text-slate-500">
-                No history yet. Created, updated and downloaded invoices will
-                show up here.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
-                    <tr>
-                      <th className="px-4 py-2.5 font-medium">Date & time</th>
-                      <th className="px-3 py-2.5 font-medium">Action</th>
-                      <th className="px-3 py-2.5 font-medium">Invoice #</th>
-                      <th className="px-3 py-2.5 font-medium">Client</th>
-                      <th className="px-3 py-2.5 font-medium">By</th>
-                      <th className="w-[110px] px-4 py-2.5" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {shownHistory.map((h) => {
-                      const inv = invoices.find((i) => i.id === h.invoice_id);
-                      return (
-                        <tr
-                          key={h.id}
-                          className="text-slate-700 hover:bg-slate-50/60"
-                        >
-                          <td className="whitespace-nowrap px-4 py-3">
-                            {dateTime(h.created_at)}
-                          </td>
-                          <td className="px-3 py-3">
-                            <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${ACTION_STYLE[h.action]}`}
-                            >
-                              {h.action}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 font-mono text-xs">
-                            {h.invoice_no}
-                          </td>
-                          <td className="max-w-[240px] truncate px-3 py-3 font-medium text-slate-900">
-                            {h.client_name}
-                          </td>
-                          <td className="px-3 py-3">{h.user_name || "—"}</td>
-                          <td className="px-4 py-3 text-right">
-                            {inv ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setForm(fromRecord(inv))}
-                              >
-                                Open
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-slate-400">
-                                Deleted
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
+          // Mounted only while the Logs tab is open, so it reloads fresh each time.
+          <InvoiceLogs existingIds={existingIds} onOpen={openFromLogs} />
         )}
       </div>
 
