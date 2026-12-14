@@ -6,7 +6,6 @@ import { Loader, Search } from "lucide-react";
 
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { type Employee } from "@/components/admin/employee-types";
 
 type Row = {
@@ -20,16 +19,6 @@ type Row = {
   total_deduction: number;
   net_pay: number;
   updated_at: string | null;
-};
-type Log = {
-  id: number;
-  employee_id: number;
-  action: string;
-  reason: string | null;
-  user_id: number | null;
-  created_at: string | null;
-  net_pay: number | null;
-  last_working_day: string | null;
 };
 
 const money = (n: number) =>
@@ -57,14 +46,6 @@ const when = (iso: string | null) =>
       })
     : "—";
 
-const ACTION_STYLE: Record<string, string> = {
-  created: "bg-blue-50 text-blue-700 ring-blue-200",
-  updated: "bg-slate-50 text-slate-700 ring-slate-200",
-  finalized: "bg-green-50 text-green-700 ring-green-200",
-  unlocked: "bg-amber-50 text-amber-700 ring-amber-200",
-  deleted: "bg-red-50 text-red-700 ring-red-200",
-};
-
 async function get<T>(url: string): Promise<T> {
   const token = localStorage.getItem("adminSessionActive");
   const res = await fetch(url, {
@@ -90,10 +71,8 @@ export default function FinalPayHistory({
   employees: Employee[];
 }) {
   const [rows, setRows] = useState<Row[]>([]);
-  const [logs, setLogs] = useState<Log[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [empFilter, setEmpFilter] = useState<number | null>(null);
 
   const byId = useMemo(() => {
     const m = new Map<number, Employee>();
@@ -109,14 +88,12 @@ export default function FinalPayHistory({
     setLoading(true);
     (async () => {
       try {
-        const [a, b] = await Promise.all([
-          get<{ data: Row[] }>(`/api/admin/final-pay?year=${year}`),
-          get<{ data: Log[] }>(`/api/admin/final-pay/history?year=${year}`),
-        ]);
+        const a = await get<{ data: Row[] }>(
+          `/api/admin/final-pay?year=${year}`,
+        );
 
         if (cancelled) return;
         setRows(a.data ?? []);
-        setLogs(b.data ?? []);
       } catch (error) {
         if (!cancelled) {
           toast.error(
@@ -145,9 +122,6 @@ export default function FinalPayHistory({
         .includes(query)
     );
   });
-  const shownLogs = logs.filter(
-    (l) => empFilter === null || l.employee_id === empFilter,
-  );
 
   const th =
     "whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500";
@@ -172,7 +146,7 @@ export default function FinalPayHistory({
           </div>
         </div>
 
-        <div className="max-h-[50vh] overflow-auto">
+        <div className="max-h-[70vh] overflow-auto">
           <table className="w-full min-w-[820px] border-collapse">
             <thead className="sticky top-0">
               <tr>
@@ -211,17 +185,7 @@ export default function FinalPayHistory({
                   const e = byId.get(r.employee_id);
 
                   return (
-                    <tr
-                      key={r.id}
-                      className={`cursor-pointer hover:bg-blue-50/40 ${
-                        empFilter === r.employee_id ? "bg-blue-50" : ""
-                      }`}
-                      onClick={() =>
-                        setEmpFilter((cur) =>
-                          cur === r.employee_id ? null : r.employee_id,
-                        )
-                      }
-                    >
+                    <tr key={r.id} className="hover:bg-blue-50/40">
                       <td className={`${td} font-mono text-xs`}>
                         {e?.id_number ?? "—"}
                       </td>
@@ -255,89 +219,6 @@ export default function FinalPayHistory({
                     </tr>
                   );
                 })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      <Card className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4">
-          <h2 className="text-sm font-semibold text-slate-800">
-            Activity log
-            {empFilter !== null && (
-              <span className="ml-2 font-normal text-slate-500">
-                · {nameOf(byId.get(empFilter))}
-              </span>
-            )}
-          </h2>
-          {empFilter !== null && (
-            <Button
-              className="ml-auto h-8"
-              type="button"
-              variant="ghost"
-              onClick={() => setEmpFilter(null)}
-            >
-              Show all
-            </Button>
-          )}
-        </div>
-
-        <div className="max-h-[50vh] overflow-auto">
-          <table className="w-full min-w-[720px] border-collapse">
-            <thead className="sticky top-0">
-              <tr>
-                <th className={th}>When</th>
-                <th className={th}>Employee</th>
-                <th className={th}>Action</th>
-                <th className={th}>Last working day</th>
-                <th className={`${th} text-right`}>Net pay</th>
-                <th className={th}>Reason</th>
-                <th className={th}>By (user)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shownLogs.length === 0 ? (
-                <tr>
-                  <td
-                    className="h-24 text-center text-sm text-slate-500"
-                    colSpan={7}
-                  >
-                    No activity yet.
-                  </td>
-                </tr>
-              ) : (
-                shownLogs.map((l) => (
-                  <tr key={l.id}>
-                    <td className={`${td} text-xs text-slate-500`}>
-                      {when(l.created_at)}
-                    </td>
-                    <td className={`${td} font-medium`}>
-                      {nameOf(byId.get(l.employee_id))}
-                    </td>
-                    <td className={td}>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ring-1 ring-inset ${
-                          ACTION_STYLE[l.action] ?? ACTION_STYLE.updated
-                        }`}
-                      >
-                        {l.action}
-                      </span>
-                    </td>
-                    <td className={td}>{l.last_working_day ?? "—"}</td>
-                    <td className={`${td} text-right tabular-nums`}>
-                      {l.net_pay !== null ? money(l.net_pay) : "—"}
-                    </td>
-                    <td
-                      className={`${td} max-w-[260px] truncate text-slate-600`}
-                    >
-                      {l.reason ?? "—"}
-                    </td>
-                    <td className={`${td} text-xs text-slate-500`}>
-                      {l.user_id ?? "—"}
-                    </td>
-                  </tr>
-                ))
               )}
             </tbody>
           </table>
