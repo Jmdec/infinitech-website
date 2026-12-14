@@ -29,7 +29,7 @@ export async function proxyJson({
   body,
   serviceToken = process.env.LARAVEL_SERVICE_TOKEN,
   request,
-  forwardSession = false,
+  forwardSession = true,
 }: ProxyJsonOptions): Promise<NextResponse> {
   if (request && request.headers.get("x-admin-authorized") !== "true") {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
@@ -70,7 +70,7 @@ export async function proxyFormData({
   formData,
   serviceToken = process.env.LARAVEL_SERVICE_TOKEN,
   request,
-  forwardSession = false,
+  forwardSession = true,
 }: {
   path: string;
   formData: FormData;
@@ -114,7 +114,7 @@ export async function proxyFile({
   path,
   serviceToken = process.env.LARAVEL_SERVICE_TOKEN,
   request,
-  forwardSession = false,
+  forwardSession = true,
 }: {
   path: string;
   request?: NextRequest;
