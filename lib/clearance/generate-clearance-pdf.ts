@@ -4,15 +4,14 @@
 // choice as lib/coe/generate-coe-pdf.ts, so it runs on serverless without a
 // native LibreOffice/Chromium dependency.
 //
-// ── LOGO SIZE (updated) ─────────────────────────────────────────────────
-// The header logo width used to be a single hardcoded 90 (pt, pdfmake's
-// image units) for every company — noticeably smaller than the docx
-// generator's own default, and too small for Infinitech's mark, whose
-// two-line subtext ("INFINITECH" / "ADVERTISING CORPORATION") became
-// blurry/illegible at that size. The width now comes from
-// CompanyProfile.pdfLogoWidth (lib/coe/coe-shared.ts), which Infinitech
-// overrides to 140; companies without an override (ABIC) keep the same 90
-// default as before, so their output is unchanged.
+// ── LOGO SIZE ───────────────────────────────────────────────────────────
+// The header logo width comes from CompanyProfile.pdfLogoWidth
+// (lib/coe/coe-shared.ts), which Infinitech overrides to 140; companies
+// without an override (ABIC) use the 90 default.
+//
+// ── SIGNATURES ──────────────────────────────────────────────────────────
+// E-signatures are no longer printed. Section F leaves a blank slot above
+// each signature line so both parties can sign by hand.
 
 import fs from "fs";
 import path from "path";
@@ -86,68 +85,26 @@ const DEFAULT_SIGNATORY_TITLE = "CEO";
 
 /**
  * Who signs Section F on the right-hand side. The download route fills this
- * from the employee masterfile (the CEO's record + signature file in the
- * backend). Every field is optional: anything missing falls back to the
- * defaults above, and without a signature the line is left blank to sign by
- * hand.
+ * from the employee masterfile (the CEO's record in the backend). Every
+ * field is optional: anything missing falls back to the defaults above.
+ *
+ * E-signatures are no longer printed; both signature lines are left blank
+ * to be signed by hand. The `signature` field is kept (and ignored) only so
+ * existing callers don't break.
  */
 export interface ClearanceSignatory {
   /** Printed under the signature line. Uppercased automatically. */
   name: string;
   title: string;
-  /** Raw image bytes from the backend (PNG/JPEG). */
+  /** @deprecated No longer used — signatures are signed by hand. */
   signature?: ClearancePayload["employee_signature"];
 }
 
-// A signature image after trimming, with its real pixel size.
-type SignatureImage = NonNullable<ClearancePayload["employee_signature"]> & {
-  width: number;
-  height: number;
-};
-
-// Printed signatures fit inside this box (pt), and sit on the line below it.
-const SIGNATURE_BOX = { width: 150, height: 42 };
+// Blank room (pt) above each signature line for a handwritten signature.
+const SIGNATURE_SPACE = 42;
 const SIGNATURE_LINE_WIDTH = 200;
-// How far (pt) the bottom of a signature dips below the line, like a real
-// pen signature. Raise it to push signatures lower, lower it to lift them.
-const SIGNATURE_OVERLAP = 8;
 // Two equal columns across the page, minus the side margins (LETTER = 612pt).
 const SIGNATURE_COLUMN_WIDTH = (612 - PAGE_SIDE_MARGIN * 2) / 2;
-
-function fitSignature(signature: SignatureImage) {
-  const scale = Math.min(
-    SIGNATURE_BOX.width / signature.width,
-    SIGNATURE_BOX.height / signature.height,
-  );
-  return {
-    width: Math.max(1, Math.round(signature.width * scale)),
-    height: Math.max(1, Math.round(signature.height * scale)),
-  };
-}
-
-// Trims the empty border around a signature and measures it, WITHOUT adding
-// any transparent padding (padding made dark fringes appear at the edges).
-async function normalizeSignature(
-  signature?: ClearancePayload["employee_signature"],
-): Promise<SignatureImage | undefined> {
-  if (!signature) return undefined;
-  try {
-    const { data, info } = await sharp(Buffer.from(signature.data))
-      .trim({ threshold: 10 })
-      .resize(600, 168, { fit: "inside", withoutEnlargement: true })
-      .png()
-      .toBuffer({ resolveWithObject: true });
-    return {
-      data: new Uint8Array(data),
-      mimeType: "image/png",
-      width: info.width,
-      height: info.height,
-    };
-  } catch (error) {
-    console.warn("Failed to process a signature image:", error);
-    return undefined;
-  }
-}
 
 async function trimLogoPadding(buffer: Buffer, skip = false): Promise<Buffer> {
   // Skipping trim entirely (previous fix) avoided clipping into
@@ -343,95 +300,55 @@ function sectionD(): Content {
 
 function signatureBlock(
   employeeName: string,
-  employeeSignature: SignatureImage | undefined,
-  signatory: { name: string; title: string; signature?: SignatureImage },
+  signatory: { name: string; title: string },
 ): Content {
-  // Invisible block of a given height, used to reserve space.
-  const spacer = (height: number) => ({
-    canvas: [
+  const cell = (lines: string[]) => ({
+    stack: [
+      // Blank space above the line for a handwritten signature.
       {
-        type: "rect" as const,
-        x: 0,
-        y: 0,
-        w: 1,
-        h: Math.max(height, 0),
-        color: "#FFFFFF",
+        canvas: [
+          {
+            type: "rect" as const,
+            x: 0,
+            y: 0,
+            w: 1,
+            h: SIGNATURE_SPACE,
+            color: "#FFFFFF",
+          },
+        ],
       },
+      // The signature line itself.
+      {
+        canvas: [
+          {
+            type: "line" as const,
+            x1: 0,
+            y1: 0,
+            x2: SIGNATURE_LINE_WIDTH,
+            y2: 0,
+            lineWidth: 0.7,
+            lineColor: "#000000",
+          },
+        ],
+        margin: [
+          (SIGNATURE_COLUMN_WIDTH - SIGNATURE_LINE_WIDTH) / 2,
+          0,
+          0,
+          3,
+        ] as [number, number, number, number],
+      },
+      ...lines.map((line) => ({
+        text: line,
+        alignment: "center" as const,
+        fontSize: 9,
+      })),
     ],
   });
 
-  // `lines[0]` is the old "____" text line; it is drawn as a real line now so
-  // the signature can rest directly on it.
-  const cell = (lines: string[], signature?: SignatureImage) => {
-    const size = signature ? fitSignature(signature) : null;
-
-    return {
-      stack: [
-        // Both columns reserve the same slot above the line, with or without
-        // an image, so the lines and names always sit level. The signature
-        // sits at the bottom of the slot, right on the line.
-        signature && size
-          ? {
-              stack: [
-                spacer(SIGNATURE_BOX.height - size.height),
-                {
-                  image: `data:${signature.mimeType};base64,${Buffer.from(signature.data).toString("base64")}`,
-                  width: size.width,
-                  height: size.height,
-                  alignment: "center" as const,
-                },
-              ],
-            }
-          : spacer(SIGNATURE_BOX.height),
-        {
-          canvas: [
-            {
-              type: "line" as const,
-              x1: 0,
-              y1: 0,
-              x2: SIGNATURE_LINE_WIDTH,
-              y2: 0,
-              lineWidth: 0.7,
-              lineColor: "#000000",
-            },
-          ],
-          // Pull the line up over the bottom of the signature, then add the
-          // same amount back below so the names don't move.
-          margin: [
-            (SIGNATURE_COLUMN_WIDTH - SIGNATURE_LINE_WIDTH) / 2,
-            -SIGNATURE_OVERLAP,
-            0,
-            3 + SIGNATURE_OVERLAP,
-          ] as [number, number, number, number],
-        },
-        ...lines.slice(1).map((line) => ({
-          text: line,
-          alignment: "center" as const,
-          fontSize: 9,
-        })),
-      ],
-    };
-  };
   return {
     columns: [
-      cell(
-        [
-          "________________________________",
-          employeeName,
-          "Employee",
-          "Date: ____________________",
-        ],
-        employeeSignature,
-      ),
-      cell(
-        [
-          "________________________________",
-          signatory.name,
-          signatory.title,
-          "Date: ____________________",
-        ],
-        signatory.signature,
-      ),
+      cell([employeeName, "Employee", "Date: ____________________"]),
+      cell([signatory.name, signatory.title, "Date: ____________________"]),
     ],
     margin: [0, 10, 0, 0],
   };
@@ -477,7 +394,7 @@ export async function generateClearancePdf(
   // Per-company override (see CompanyProfile.pdfLogoWidth) so a dense mark
   // with fine subtext, like Infinitech's, can be rendered larger than a
   // simpler mark without affecting every other company.
-  let logoWidth = profile.pdfLogoWidth ?? DEFAULT_PDF_LOGO_WIDTH;
+  const logoWidth = profile.pdfLogoWidth ?? DEFAULT_PDF_LOGO_WIDTH;
   let logoHeight = Math.round(logoWidth / 2);
 
   if (fs.existsSync(logoPath)) {
@@ -490,13 +407,9 @@ export async function generateClearancePdf(
   }
 
   const { employee, units, properties } = payload;
-  const employeeSignature = await normalizeSignature(
-    payload.employee_signature,
-  );
   const resolvedSignatory = {
     name: (signatory?.name?.trim() || DEFAULT_SIGNATORY_NAME).toUpperCase(),
     title: signatory?.title?.trim() || DEFAULT_SIGNATORY_TITLE,
-    signature: await normalizeSignature(signatory?.signature),
   };
 
   const docDefinition: TDocumentDefinitions = {
@@ -551,11 +464,7 @@ export async function generateClearancePdf(
       bodyParagraph(
         "Based on the records and confirmations indicated in this form, the employee has completed the applicable company clearance requirements as of the date signed, subject to any subsequently discovered and properly documented accountability. This form records administrative clearance and does not waive rights or obligations provided by law, contract, or company policy.",
       ),
-      signatureBlock(
-        employee.employee_name,
-        employeeSignature,
-        resolvedSignatory,
-      ),
+      signatureBlock(employee.employee_name, resolvedSignatory),
     ],
     defaultStyle: { font: "Helvetica", fontSize: 9, lineHeight: 1.2 },
   };
