@@ -378,7 +378,11 @@ function protectedApi(
 
     // General Calendar API (/api/admin/calendar-events and
     // /api/admin/calendar-event-types): superadmin only.
-    if (area === "calendar-events" || area === "calendar-event-types") {
+    if (
+      area === "calendar-events" ||
+      area === "calendar-event-types" ||
+      area === "calendar-logs"
+    ) {
       return { action: "view", superadminOnly: true };
     }
     // Job descriptions (job offer Annex): superadmin only.
