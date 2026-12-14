@@ -76,6 +76,7 @@ type LeaveRow = {
   early_leave_time: string | null;
   reason: string;
   status: string;
+  created_at?: string | null;
 };
 
 // NOTE: `?resource=employees` must return id, department and position.
@@ -625,7 +626,7 @@ function LeaveReviewDialog({
           </p>
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500">
             <span>
-              Date:{" "}
+              Leave Date:{" "}
               <span className="font-semibold text-slate-800">
                 {leaveRange(leave.start_date, leave.end_date)}
               </span>
@@ -635,6 +636,12 @@ function LeaveReviewDialog({
               <span className="font-semibold text-slate-800">
                 {leaveDuration(leave)}
               </span>
+            </span>
+          </div>
+          <div className="text-xs text-slate-500">
+            Date Filed:{" "}
+            <span className="font-semibold text-slate-800">
+              {fmtStamp(leave.created_at)}
             </span>
           </div>
         </div>
