@@ -16,6 +16,9 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  // The logged-in person's own token (who is calling).
+  const session = request.cookies.get("adminToken")?.value;
+
   try {
     const search = request.nextUrl.searchParams.get("search");
     const url = new URL(`${laravelUrl}/api/employee-masterfile`);
@@ -25,6 +28,7 @@ export async function GET(request: NextRequest) {
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${serviceToken}`,
+        ...(session ? { "X-Admin-Session": session } : {}),
       },
       cache: "no-store",
     });
@@ -86,6 +90,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // The logged-in person's own token (who is calling).
+  const session = request.cookies.get("adminToken")?.value;
+
   try {
     const contentType = request.headers.get("content-type") ?? "";
     const isMultipart = contentType.includes("multipart/form-data");
@@ -96,6 +103,7 @@ export async function POST(request: NextRequest) {
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${serviceToken}`,
+        ...(session ? { "X-Admin-Session": session } : {}),
         ...(!isMultipart ? { "Content-Type": "application/json" } : {}),
       },
       body: isMultipart ? body : JSON.stringify(body),

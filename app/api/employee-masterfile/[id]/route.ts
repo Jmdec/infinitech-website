@@ -5,10 +5,7 @@ import { requireAdminAuth } from "@/lib/admin-auth";
 const laravelUrl = process.env.LARAVEL_API_URL || "http://localhost:8000";
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function GET(
-  request: NextRequest,
-  { params }: RouteContext,
-) {
+export async function GET(request: NextRequest, { params }: RouteContext) {
   const authError = requireAdminAuth(request);
   if (authError) return authError;
 
@@ -20,6 +17,9 @@ export async function GET(
     );
   }
 
+  // The logged-in person's own token (who is calling).
+  const session = request.cookies.get("adminToken")?.value;
+
   try {
     const { id } = await params;
     const response = await fetch(
@@ -28,6 +28,7 @@ export async function GET(
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${serviceToken}`,
+          ...(session ? { "X-Admin-Session": session } : {}),
         },
         cache: "no-store",
       },
@@ -43,10 +44,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
-  request: NextRequest,
-  { params }: RouteContext,
-) {
+export async function PUT(request: NextRequest, { params }: RouteContext) {
   const authError = requireAdminAuth(request);
   if (authError) return authError;
 
@@ -57,6 +55,9 @@ export async function PUT(
       { status: 500 },
     );
   }
+
+  // The logged-in person's own token (who is calling).
+  const session = request.cookies.get("adminToken")?.value;
 
   try {
     const { id } = await params;
@@ -71,6 +72,7 @@ export async function PUT(
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${serviceToken}`,
+          ...(session ? { "X-Admin-Session": session } : {}),
           ...(!isMultipart ? { "Content-Type": "application/json" } : {}),
         },
         body: isMultipart ? body : JSON.stringify(body),
@@ -87,17 +89,11 @@ export async function PUT(
   }
 }
 
-export async function POST(
-  request: NextRequest,
-  context: RouteContext,
-) {
+export async function POST(request: NextRequest, context: RouteContext) {
   return PUT(request, context);
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: RouteContext,
-) {
+export async function DELETE(request: NextRequest, { params }: RouteContext) {
   const authError = requireAdminAuth(request);
   if (authError) return authError;
 
@@ -109,6 +105,9 @@ export async function DELETE(
     );
   }
 
+  // The logged-in person's own token (who is calling).
+  const session = request.cookies.get("adminToken")?.value;
+
   try {
     const { id } = await params;
     const response = await fetch(
@@ -118,6 +117,7 @@ export async function DELETE(
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${serviceToken}`,
+          ...(session ? { "X-Admin-Session": session } : {}),
         },
       },
     );
