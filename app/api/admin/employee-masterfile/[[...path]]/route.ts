@@ -1,52 +1,72 @@
-// File: app/api/admin/employee-masterfile/[[...path]]/route.ts
+// File: app/api/employee-masterfile/[[...path]]/route.ts
 //
-// Proxies /api/admin/employee-masterfile/logs to Laravel.
-// middleware.ts has already checked the admin's masterfile permission and put
-// the service token in the Authorization header + x-admin-authorized: true.
+// Proxies /api/employee-masterfile/** to Laravel for GET, POST, PUT, PATCH, DELETE.
+// middleware.ts has already checked the masterfile permission and set
+// x-admin-authorized: true. The service token goes in Authorization, and the
+// admin's own session goes in X-Admin-Session so Laravel knows WHO is calling.
 
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
 const laravelUrl = process.env.LARAVEL_API_URL || "http://localhost:8000";
-const BASE = "/api/admin/employee-masterfile";
+const BASE = "/api/employee-masterfile";
 
 async function proxy(request: NextRequest) {
-  // Only requests that went through middleware's permission check.
   if (request.headers.get("x-admin-authorized") !== "true") {
     return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
   }
 
-  const authorization = request.headers.get("authorization");
-  // The admin's own session token (cookie), so Laravel can tell WHO did it.
-  const adminToken = request.cookies.get("adminToken")?.value;
-
-  if (!authorization) {
+  const serviceToken = process.env.LARAVEL_SERVICE_TOKEN;
+  if (!serviceToken) {
     return NextResponse.json(
       { message: "Admin API is not configured." },
       { status: 503 },
     );
   }
 
-  // "/logs"
+  const session = request.cookies.get("adminToken")?.value;
   const subPath = request.nextUrl.pathname.slice(BASE.length);
+
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    Authorization: `Bearer ${serviceToken}`,
+    ...(session ? { "X-Admin-Session": session } : {}),
+  };
+
+  // Keep the original content type (JSON or multipart with its boundary).
+  const contentType = request.headers.get("content-type");
+  if (contentType) headers["Content-Type"] = contentType;
+
+  const hasBody = !["GET", "HEAD"].includes(request.method);
+  const body = hasBody ? await request.arrayBuffer() : undefined;
 
   try {
     const response = await fetch(
       `${laravelUrl}${BASE}${subPath}${request.nextUrl.search}`,
-      {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: authorization,
-          ...(adminToken ? { "X-Admin-Token": adminToken } : {}),
-        },
-        cache: "no-store",
-      },
+      { method: request.method, headers, body, cache: "no-store" },
     );
 
-    const data = await response.json().catch(() => ({}));
+    const upstreamType = response.headers.get("content-type") ?? "";
 
+    // Files (profile image, signature) and anything non-JSON: relay as-is.
+    if (!upstreamType.includes("application/json")) {
+      const out = new Headers();
+      for (const name of [
+        "content-type",
+        "content-disposition",
+        "content-length",
+      ]) {
+        const value = response.headers.get(name);
+        if (value) out.set(name, value);
+      }
+      return new NextResponse(response.body, {
+        status: response.status,
+        headers: out,
+      });
+    }
+
+    const data = await response.json().catch(() => ({}));
     return NextResponse.json(data, { status: response.status });
   } catch {
     return NextResponse.json(
@@ -57,3 +77,7 @@ async function proxy(request: NextRequest) {
 }
 
 export const GET = proxy;
+export const POST = proxy;
+export const PUT = proxy;
+export const PATCH = proxy;
+export const DELETE = proxy;
