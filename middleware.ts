@@ -241,7 +241,7 @@ const pageDirectories: Record<string, string> = {
   // Only one of these can exist in admin_directories. Make them match.
   invoice: "invoices",
   quotation: "quotation",
-  duesCollection: "duesCollection",
+  duesCollection: "dues_collection",
 };
 const adminApiDirectories: Record<string, string> = {
   analytics: "system_audit_logs",
@@ -279,7 +279,7 @@ const adminApiDirectories: Record<string, string> = {
   "employee-files": "employee_files",
   invoices: "invoice",
   quotations: "quotation",
-  "dues-collections": "duesCollection",
+  "dues-collections": "dues_collection",
   // "task-management" is handled separately in protectedApi (position-based).
   // "roadmap" is handled separately in protectedApi (superadmin only).
   // "calendar-events" is handled separately in protectedApi (superadmin only).
