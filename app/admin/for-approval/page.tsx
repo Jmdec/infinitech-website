@@ -186,10 +186,19 @@ const fmtDuration = (mins: number) => {
 
 const fmtStamp = (iso?: string | null) => {
   if (!iso) return "—";
-  const d = new Date(iso);
+  // Treat the value as Manila time: drop any "Z" / offset and fractional seconds.
+  const clean = String(iso)
+    .trim()
+    .replace(" ", "T")
+    .replace(/(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/, "");
+  const d = new Date(clean);
   return Number.isNaN(d.getTime())
     ? "—"
-    : d.toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
+    : d.toLocaleString("en-PH", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Asia/Manila",
+      });
 };
 
 function adminFetch(input: RequestInfo | URL, init?: RequestInit) {
