@@ -1,19 +1,58 @@
 "use client";
+// components/dashboard/EmployeeProfileView.tsx
+//
+// "Employee badge" profile. The hero is a lanyard ID badge you can tilt and
+// flip, next to a greeting and live stats (time with us, next anniversary,
+// profile completeness). Below it: a sliding tab switcher and bento cards.
+//
+// Same data and downloads as before: /api/admin/my-profile, my-documents,
+// my-payslips. Only the UI changed.
+//
+// Requires: framer-motion (already used on the milestones page).
 
-import { useEffect, useRef, useState } from "react";
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Lora } from "next/font/google";
+import {
+  AnimatePresence,
+  MotionConfig,
+  animate,
+  motion,
+  useMotionTemplate,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+} from "framer-motion";
+import {
+  AlertCircle,
   Banknote,
   BadgeCheck,
   Briefcase,
+  Check,
   ClipboardCheck,
   ClipboardList,
+  Copy,
   CreditCard,
   Download,
+  Eye,
+  EyeOff,
   FilePlus2,
   FileText,
   Loader2,
+  Mail,
+  MapPin,
   Phone,
   Receipt,
+  RotateCw,
+  ShieldCheck,
   User,
   UserRound,
   Users,
@@ -22,7 +61,6 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 
-import { Card } from "@/components/ui/card";
 import { type Employee, getFullName } from "@/components/admin/employee-types";
 import {
   type AppraisalData,
@@ -36,10 +74,33 @@ import {
   type PayslipData,
 } from "@/lib/api";
 
+/* ── Fonts ─────────────────────────────────────────────────────────────── */
+
+const lora = Lora({
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  display: "swap",
+  variable: "--font-lora",
+});
+
+// Full class string so Tailwind can see it.
+const SERIF = "font-[family-name:var(--font-lora),Georgia,serif]";
+
+/* ── Formatting helpers ────────────────────────────────────────────────── */
+
+// "2024-03-14" (or an ISO string) as a local date, so there is no timezone drift.
+function parseYMD(value?: string | null): Date | null {
+  if (!value) return null;
+  const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const d = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    : new Date(value);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 const formatDate = (value?: string | null) => {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (isNaN(d.getTime())) return "—";
+  const d = parseYMD(value);
+  if (!d) return "—";
   return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -73,15 +134,76 @@ const formatMobileNumber = (value?: string | null) => {
 
 const PENDING_LABEL = "! Pending";
 
+const startOfToday = () => {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+};
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function tenureInfo(hiredValue?: string | null) {
+  const hired = parseYMD(hiredValue);
+  if (!hired) return null;
+  const today = startOfToday();
+  const days = Math.max(
+    0,
+    Math.round((today.getTime() - hired.getTime()) / 86_400_000),
+  );
+  let months =
+    (today.getFullYear() - hired.getFullYear()) * 12 +
+    (today.getMonth() - hired.getMonth());
+  if (today.getDate() < hired.getDate()) months -= 1;
+  months = Math.max(0, months);
+
+  // Next anniversary (today counts as 0 days when it is the anniversary).
+  let n = Math.max(1, today.getFullYear() - hired.getFullYear());
+  const at = (y: number) =>
+    new Date(
+      y,
+      hired.getMonth(),
+      hired.getMonth() === 1 &&
+      hired.getDate() === 29 &&
+      !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0))
+        ? 28
+        : hired.getDate(),
+    );
+  while (at(hired.getFullYear() + n).getTime() < today.getTime()) n++;
+  const next = at(hired.getFullYear() + n);
+  const toNext = Math.round((next.getTime() - today.getTime()) / 86_400_000);
+
+  return {
+    days,
+    years: Math.floor(months / 12),
+    months: months % 12,
+    nextYears: n,
+    toNext,
+    nextDate: next,
+    anniversaryToday: toNext === 0 && n >= 1,
+  };
+}
+
+const isBirthdayToday = (birthday?: string | null) => {
+  const b = parseYMD(birthday);
+  if (!b) return false;
+  const t = new Date();
+  return b.getMonth() === t.getMonth() && b.getDate() === t.getDate();
+};
+
+/* ── Tabs / documents / payroll data (unchanged logic) ─────────────────── */
+
 type ProfileTab = "profile" | "documents" | "payroll";
 
-const PROFILE_TABS: { key: ProfileTab; label: string; icon: typeof User }[] = [
+const PROFILE_TABS: { key: ProfileTab; label: string; icon: LucideIcon }[] = [
   { key: "profile", label: "Profile", icon: User },
   { key: "documents", label: "Documents", icon: FileText },
   { key: "payroll", label: "Payroll", icon: Receipt },
 ];
 
-// ── Documents tab ──
 // Mirrors the masterfile's footer actions (Employee ID, COE, Clearance Form,
 // Clearance Cert) plus the Performance Appraisal. Employees can only DOWNLOAD
 // what HR issued, never generate.
@@ -108,6 +230,7 @@ const DOCUMENTS: {
   label: string;
   icon: LucideIcon;
   iconClass: string;
+  bar: string;
   emptyText: string;
 }[] = [
   {
@@ -115,6 +238,7 @@ const DOCUMENTS: {
     label: "Employee ID",
     icon: CreditCard,
     iconClass: "bg-indigo-50 text-indigo-600",
+    bar: "bg-indigo-500",
     emptyText: "No ID issued yet.",
   },
   {
@@ -122,6 +246,7 @@ const DOCUMENTS: {
     label: "Certificate of Employment",
     icon: FilePlus2,
     iconClass: "bg-blue-50 text-blue-600",
+    bar: "bg-blue-500",
     emptyText: "No COE issued yet.",
   },
   {
@@ -129,6 +254,7 @@ const DOCUMENTS: {
     label: "Performance Appraisal",
     icon: ClipboardList,
     iconClass: "bg-amber-50 text-amber-600",
+    bar: "bg-amber-500",
     emptyText: "No performance appraisal available yet.",
   },
   {
@@ -136,6 +262,7 @@ const DOCUMENTS: {
     label: "Clearance Form",
     icon: ClipboardCheck,
     iconClass: "bg-violet-50 text-violet-600",
+    bar: "bg-violet-500",
     emptyText: "No clearance form prepared.",
   },
   {
@@ -143,11 +270,11 @@ const DOCUMENTS: {
     label: "Clearance Certificate",
     icon: BadgeCheck,
     iconClass: "bg-emerald-50 text-emerald-600",
+    bar: "bg-emerald-500",
     emptyText: "No clearance certificate issued.",
   },
 ];
 
-// ── Payroll tab ──
 const MONTHS = [
   "January",
   "February",
@@ -242,82 +369,605 @@ function toPayslip(p: MyPayslip, idNumber: string, name: string): PayslipData {
   };
 }
 
-function InfoRow({
-  label,
-  value,
-  href,
-}: {
-  label: string;
-  value?: string | null;
-  href?: string;
-}) {
-  const content = value && value.trim() !== "" ? value : "—";
-  const isPending = content === PENDING_LABEL;
+const joinName = (...parts: (string | null | undefined)[]) =>
+  parts.filter(Boolean).join(" ");
 
+/* ── Profile photo (private file, same source as employee-media) ───────── */
+
+function useProfileImage(
+  employeeId: number | undefined,
+  storagePath: string | null | undefined,
+) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUrl(null);
+    if (!employeeId || storagePath === null) return;
+
+    const controller = new AbortController();
+    let objectUrl: string | null = null;
+
+    (async () => {
+      const token = localStorage.getItem("adminSessionActive");
+      if (!token) return;
+      const res = await fetch(
+        `/api/employee-masterfile/${employeeId}/files/profile-image`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        },
+      );
+      if (!res.ok) return; // 404 = no photo uploaded
+      const blob = await res.blob();
+      if (controller.signal.aborted || !blob.type.startsWith("image/")) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    })().catch(() => {});
+
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [employeeId, storagePath]);
+
+  return url;
+}
+
+/* ── Small animated pieces ─────────────────────────────────────────────── */
+
+function AnimatedNumber({
+  value,
+  duration = 1,
+}: {
+  value: number;
+  duration?: number;
+}) {
+  const mv = useMotionValue(0);
+  const text = useTransform(mv, (v) => Math.round(v).toLocaleString("en-US"));
+  useEffect(() => {
+    const controls = animate(mv, value, { duration, ease: "easeOut" });
+    return () => controls.stop();
+  }, [value, duration, mv]);
+  return <motion.span>{text}</motion.span>;
+}
+
+function ProgressRing({ value, size = 64 }: { value: number; size?: number }) {
+  const r = 26;
+  const c = 2 * Math.PI * r;
   return (
-    <div className="min-w-0">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-        {label}
-      </p>
-      {href && content !== "—" ? (
-        <a
-          className="inline-flex items-center gap-1 text-sm font-medium text-slate-800 hover:text-cyan-700"
-          href={href}
-        >
-          <span className="truncate">{content}</span>
-          <Phone className="h-3 w-3 shrink-0" />
-        </a>
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg aria-hidden="true" className="-rotate-90" viewBox="0 0 64 64">
+        <circle
+          cx="32"
+          cy="32"
+          fill="none"
+          r={r}
+          stroke="rgba(255,255,255,0.18)"
+          strokeWidth="6"
+        />
+        <motion.circle
+          cx="32"
+          cy="32"
+          fill="none"
+          r={r}
+          stroke="url(#profileRing)"
+          strokeDasharray={c}
+          strokeLinecap="round"
+          strokeWidth="6"
+          initial={{ strokeDashoffset: c }}
+          animate={{ strokeDashoffset: c * (1 - value / 100) }}
+          transition={{ duration: 1.3, ease: "easeOut", delay: 0.4 }}
+        />
+        <defs>
+          <linearGradient id="profileRing" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0%" stopColor="#9CC4F5" />
+            <stop offset="100%" stopColor="#F7C948" />
+          </linearGradient>
+        </defs>
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-sm font-bold tabular-nums text-white">
+        {value}%
+      </span>
+    </div>
+  );
+}
+
+// Barcode that is derived from the ID number, so every badge is different.
+function Barcode({ value, className }: { value: string; className?: string }) {
+  const { bars, total } = useMemo(() => {
+    const seed = (value || "0").split("").map((c) => c.charCodeAt(0));
+    const out: { x: number; w: number }[] = [];
+    let x = 0;
+    for (let i = 0; i < 52; i++) {
+      const w = 1 + ((seed[i % seed.length] * (i + 3)) % 4);
+      if (i % 2 === 0) out.push({ x, w });
+      x += w + 1;
+    }
+    return { bars: out, total: x };
+  }, [value]);
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      preserveAspectRatio="none"
+      viewBox={`0 0 ${total} 30`}
+    >
+      {bars.map((b, i) => (
+        <rect
+          fill="currentColor"
+          height="30"
+          key={i}
+          width={b.w}
+          x={b.x}
+          y="0"
+        />
+      ))}
+    </svg>
+  );
+}
+
+/* ── ID badge (hangs on a lanyard, tilts with the pointer, flips on click) ─ */
+
+type BadgeData = {
+  name: string;
+  position?: string;
+  department?: string;
+  idNumber: string;
+  photo?: string | null;
+  initials: string;
+  hired: string;
+  type: string;
+  status?: string;
+  email?: string;
+};
+
+const FACE = {
+  backfaceVisibility: "hidden",
+  WebkitBackfaceVisibility: "hidden",
+} as const;
+
+function BadgePhoto({
+  photo,
+  initials,
+  className,
+}: {
+  photo?: string | null;
+  initials: string;
+  className: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [photo]);
+  return (
+    <div
+      className={`overflow-hidden rounded-full bg-gradient-to-br from-[#2E73CF] to-[#041E3E] ${className}`}
+    >
+      {photo && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          alt=""
+          className="h-full w-full object-cover"
+          src={photo}
+          onError={() => setFailed(true)}
+        />
       ) : (
-        <p
-          className={`break-words text-sm font-medium ${
-            isPending ? "text-red-600" : "text-slate-800"
-          }`}
-        >
-          {content}
-        </p>
+        <span className="flex h-full w-full items-center justify-center text-3xl font-bold text-white">
+          {initials}
+        </span>
       )}
     </div>
   );
 }
 
-function Section({
-  title,
-  icon: Icon,
-  children,
-  cols = "grid-cols-2",
-  className = "",
-}: {
-  title: string;
-  icon: LucideIcon;
-  children: React.ReactNode;
-  cols?: string;
-  className?: string;
-}) {
+function IdBadge({ b }: { b: BadgeData }) {
+  const reduce = useReducedMotion();
+  const [flipped, setFlipped] = useState(false);
+
+  const px = useMotionValue(0);
+  const py = useMotionValue(0);
+  const sx = useSpring(px, { stiffness: 150, damping: 18 });
+  const sy = useSpring(py, { stiffness: 150, damping: 18 });
+  const flipMV = useMotionValue(0);
+
+  const rotX = useTransform(sy, [-0.5, 0.5], [10, -10]);
+  const tiltY = useTransform(sx, [-0.5, 0.5], [-14, 14]);
+  const rotY = useTransform(
+    [tiltY, flipMV],
+    (latest: number[]) => latest[0] + latest[1],
+  );
+  const gx = useTransform(sx, [-0.5, 0.5], [0, 100]);
+  const gy = useTransform(sy, [-0.5, 0.5], [0, 100]);
+  const glare = useMotionTemplate`radial-gradient(circle at ${gx}% ${gy}%, rgba(255,255,255,0.45), transparent 55%)`;
+  const holoX = useTransform(sx, [-0.5, 0.5], ["0%", "100%"]);
+
+  const toggle = () => {
+    const next = !flipped;
+    setFlipped(next);
+    if (reduce) flipMV.set(next ? 180 : 0);
+    else
+      animate(flipMV, next ? 180 : 0, {
+        duration: 0.8,
+        ease: [0.45, 0.05, 0.25, 1],
+      });
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggle();
+    }
+  };
+
+  const overlays = (
+    <>
+      <motion.div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-60 mix-blend-soft-light"
+        style={{
+          backgroundImage:
+            "linear-gradient(115deg, transparent 20%, rgba(91,155,234,0.55) 35%, rgba(247,201,72,0.5) 50%, rgba(167,139,250,0.5) 65%, transparent 80%)",
+          backgroundSize: "260% 100%",
+          backgroundPositionX: holoX,
+        }}
+      />
+      <motion.div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 mix-blend-overlay"
+        style={{ background: glare }}
+      />
+    </>
+  );
+
   return (
-    <Card
-      className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm ${className}`}
-    >
-      <div className="mb-3 flex items-center gap-2 border-b border-slate-100 pb-2.5">
-        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-          <Icon className="h-4 w-4" />
-        </span>
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-          {title}
-        </h3>
-      </div>
-      <div className={`grid gap-x-4 gap-y-3 ${cols}`}>{children}</div>
-    </Card>
+    <div className="flex flex-col items-center">
+      {/* Lanyard + badge sway together */}
+      <motion.div
+        className="flex flex-col items-center"
+        style={{ transformOrigin: "50% 0%" }}
+        animate={reduce ? undefined : { rotate: [-1.4, 1.4, -1.4] }}
+        transition={{ duration: 6.5, repeat: Infinity, ease: "easeInOut" }}
+      >
+        {/* strap */}
+        <div
+          aria-hidden="true"
+          className="relative h-16 w-6 bg-gradient-to-b from-[#5B9BEA] to-[#2E73CF] shadow-md"
+        >
+          <span className="absolute inset-y-0 left-1 w-px bg-white/30" />
+          <span className="absolute inset-y-0 right-1 w-px bg-white/30" />
+        </div>
+        {/* clip */}
+        <div
+          aria-hidden="true"
+          className="z-10 -mb-3 h-6 w-8 rounded-md bg-gradient-to-b from-slate-100 via-slate-300 to-slate-400 shadow-md ring-1 ring-black/10"
+        />
+
+        <div style={{ perspective: 1100 }}>
+          <motion.div
+            aria-label="Employee ID badge. Press to flip."
+            aria-pressed={flipped}
+            className="relative h-[440px] w-[264px] cursor-pointer select-none rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC4F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B2A5B]"
+            role="button"
+            style={{
+              rotateX: reduce ? 0 : rotX,
+              rotateY: reduce ? flipMV : rotY,
+              transformStyle: "preserve-3d",
+            }}
+            tabIndex={0}
+            onClick={toggle}
+            onKeyDown={onKey}
+            onPointerLeave={() => {
+              px.set(0);
+              py.set(0);
+            }}
+            onPointerMove={(e) => {
+              if (reduce) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              px.set((e.clientX - r.left) / r.width - 0.5);
+              py.set((e.clientY - r.top) / r.height - 0.5);
+            }}
+          >
+            {/* Front */}
+            <div
+              className="absolute inset-0 overflow-hidden rounded-[28px] bg-white shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-black/5"
+              style={FACE}
+            >
+              <div className="relative h-[170px] bg-gradient-to-br from-[#0F55AB] via-[#0B2A5B] to-[#041E3E] pt-9">
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 opacity-40 [background-image:radial-gradient(rgba(255,255,255,0.18)_1px,transparent_1px)] [background-size:8px_8px]"
+                />
+               
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  alt="Infinitech Advertising Corporation"
+                  className="relative mx-auto w-24"
+                  src="/infinitech-logo.png"
+                  style={{ filter: "brightness(0) invert(1)", opacity: 0.92 }}
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 -bottom-px h-7 bg-white [clip-path:ellipse(60%_100%_at_50%_100%)]"
+                />
+              </div>
+
+              <div className="relative -mt-12 flex flex-col items-center px-5">
+                <div className="relative">
+                  <motion.span
+                    aria-hidden="true"
+                    className="absolute -inset-1.5 rounded-full bg-[conic-gradient(from_0deg,#5B9BEA,#F7C948,#a78bfa,#5B9BEA)]"
+                    animate={reduce ? undefined : { rotate: 360 }}
+                    transition={{
+                      duration: 9,
+                      repeat: Infinity,
+                      ease: "linear",
+                    }}
+                  />
+                  <BadgePhoto
+                    className="relative h-28 w-28 ring-4 ring-white"
+                    initials={b.initials}
+                    photo={b.photo}
+                  />
+                </div>
+                <h2
+                  className={`mt-3 line-clamp-2 text-center text-xl font-bold leading-tight text-[#041E3E] ${SERIF}`}
+                >
+                  {b.name}
+                </h2>
+                {b.position && (
+                  <p className="mt-0.5 line-clamp-1 text-center text-xs font-medium text-slate-500">
+                    {b.position}
+                  </p>
+                )}
+                {b.department && (
+                  <span className="mt-2 rounded-full bg-[#1260B8]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#0F55AB]">
+                    {b.department}
+                  </span>
+                )}
+              </div>
+
+              <div className="absolute inset-x-6 bottom-4 text-[#0B2A5B]">
+                <Barcode className="h-8 w-full" value={b.idNumber} />
+                <p className="mt-1 text-center font-mono text-[10px] tracking-[0.3em] text-slate-500">
+                  {b.idNumber || "—"}
+                </p>
+              </div>
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 top-1.5 z-20 h-2.5 w-14 -translate-x-1/2 rounded-full bg-slate-900/35 shadow-inner"
+              />
+              {overlays}
+            </div>
+
+            {/* Back */}
+            <div
+              className="absolute inset-0 flex flex-col overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0F55AB] via-[#0B2A5B] to-[#041E3E] p-6 text-white shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/10"
+              style={{ ...FACE, transform: "rotateY(180deg)" }}
+            >
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,0.18)_1px,transparent_1px)] [background-size:8px_8px]"
+              />
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 top-1.5 h-2.5 w-14 -translate-x-1/2 rounded-full bg-black/40 shadow-inner"
+              />
+              <p
+                className={`relative mt-5 text-center text-sm italic text-[#9CC4F5] ${SERIF}`}
+              >
+                Employee details
+              </p>
+              <dl className="relative mt-5 space-y-3.5 text-sm">
+                {[
+                  ["Date hired", b.hired],
+                  ["Type", b.type],
+                  ["Status", b.status || "—"],
+                  ["Email", b.email || "—"],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <dt className="text-[10px] font-semibold uppercase tracking-widest text-[#9CC4F5]/80">
+                      {k}
+                    </dt>
+                    <dd className="break-words font-medium">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="relative mt-auto text-white/90">
+                <Barcode className="h-8 w-full" value={`${b.idNumber}-back`} />
+                <p className="mt-3 text-center text-[10px] leading-4 text-white/60">
+                  Property of Infinitech Advertising Corporation. If found,
+                  please return to HR.
+                </p>
+              </div>
+              {overlays}
+            </div>
+          </motion.div>
+        </div>
+      </motion.div>
+
+      <p className="mt-4 flex items-center gap-1.5 text-[11px] text-[#9CC4F5]/80">
+        <RotateCw aria-hidden="true" className="h-3 w-3" />
+        Tilt it. Click to flip.
+      </p>
+    </div>
   );
 }
 
-const joinName = (...parts: (string | null | undefined)[]) =>
-  parts.filter(Boolean).join(" ");
+/* ── Cards & rows ──────────────────────────────────────────────────────── */
+
+const TONE = {
+  blue: { bar: "bg-blue-500", icon: "bg-blue-50 text-blue-600" },
+  violet: { bar: "bg-violet-500", icon: "bg-violet-50 text-violet-600" },
+  emerald: { bar: "bg-emerald-500", icon: "bg-emerald-50 text-emerald-600" },
+  amber: { bar: "bg-amber-500", icon: "bg-amber-50 text-amber-600" },
+  rose: { bar: "bg-rose-500", icon: "bg-rose-50 text-rose-600" },
+  cyan: { bar: "bg-cyan-500", icon: "bg-cyan-50 text-cyan-600" },
+} as const;
+
+function Panel({
+  title,
+  icon: Icon,
+  bar,
+  iconClass,
+  children,
+  className = "",
+  index = 0,
+  action,
+}: {
+  title: string;
+  icon: LucideIcon;
+  bar: string;
+  iconClass: string;
+  children: ReactNode;
+  className?: string;
+  index?: number;
+  action?: ReactNode;
+}) {
+  return (
+    <motion.section
+      className={`relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md ${className}`}
+      initial={{ opacity: 0, y: 18 }}
+      transition={{ duration: 0.45, delay: index * 0.06, ease: "easeOut" }}
+      viewport={{ once: true, margin: "-40px" }}
+      whileInView={{ opacity: 1, y: 0 }}
+    >
+      <span
+        aria-hidden="true"
+        className={`absolute inset-x-0 top-0 h-1 ${bar}`}
+      />
+      <div className="mb-4 flex items-center gap-2.5">
+        <span
+          className={`flex h-9 w-9 items-center justify-center rounded-xl ${iconClass}`}
+        >
+          <Icon aria-hidden="true" className="h-[18px] w-[18px]" />
+        </span>
+        <h3 className={`flex-1 text-base font-bold text-[#041E3E] ${SERIF}`}>
+          {title}
+        </h3>
+        {action}
+      </div>
+      {children}
+    </motion.section>
+  );
+}
+
+function InfoRow({
+  label,
+  value,
+  href,
+  copy = false,
+  masked = false,
+}: {
+  label: string;
+  value?: string | null;
+  href?: string;
+  copy?: boolean;
+  masked?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const content = value && value.trim() !== "" ? value : "—";
+  const isPending = content === PENDING_LABEL;
+
+  const doCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      toast.success(`${label} copied`);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast.error("Unable to copy.");
+    }
+  };
+
+  return (
+    <div className="group/row min-w-0">
+      <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+        {label}
+      </p>
+      <div className="mt-0.5 flex items-center gap-1.5">
+        {isPending ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-600 ring-1 ring-red-200">
+            <AlertCircle aria-hidden="true" className="h-3 w-3" />
+            Pending
+          </span>
+        ) : masked ? (
+          <span
+            aria-label="Hidden"
+            className="select-none text-sm font-semibold tracking-widest text-slate-400"
+          >
+            ₱ ••••••
+          </span>
+        ) : href && content !== "—" ? (
+          <a
+            className="truncate text-sm font-medium text-[#0F55AB] hover:underline"
+            href={href}
+          >
+            {content}
+          </a>
+        ) : (
+          <p className="break-words text-sm font-medium text-slate-800">
+            {content}
+          </p>
+        )}
+        {copy && !isPending && content !== "—" && (
+          <button
+            aria-label={`Copy ${label}`}
+            className="rounded-md p-1 text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 group-hover/row:opacity-100"
+            type="button"
+            onClick={doCopy}
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-emerald-600" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Note({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
+      <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      {children}
+    </p>
+  );
+}
+
+function GlassTile({
+  label,
+  children,
+  delay = 0,
+}: {
+  label: string;
+  children: ReactNode;
+  delay?: number;
+}) {
+  return (
+    <motion.div
+      className="rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur-sm"
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay, duration: 0.5, ease: "easeOut" }}
+      whileHover={{ y: -3, backgroundColor: "rgba(255,255,255,0.16)" }}
+    >
+      <p className="text-[10px] font-semibold uppercase tracking-widest text-[#9CC4F5]">
+        {label}
+      </p>
+      {children}
+    </motion.div>
+  );
+}
+
+/* ── Page ──────────────────────────────────────────────────────────────── */
 
 export default function EmployeeProfileView() {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<ProfileTab>("profile");
+  const [showSalary, setShowSalary] = useState(false);
 
   const [documents, setDocuments] = useState<DocumentsData | null>(null);
   const [documentsLoading, setDocumentsLoading] = useState(false);
@@ -425,6 +1075,36 @@ export default function EmployeeProfileView() {
     })();
   }, [tab]);
 
+  // Close the payslip preview with Escape.
+  useEffect(() => {
+    if (!openSlip) return;
+    const onKey = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key === "Escape") setOpenSlip(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openSlip]);
+
+  const photoUrl = useProfileImage(
+    (employee as any)?.id,
+    (employee as any)?.profile_image_path,
+  );
+
+  // Saved payslips as ready-to-render slips, newest first.
+  const slips = useMemo(() => {
+    if (!employee || !payslips) return [];
+    const e = employee as any;
+    const name = getFullName(employee);
+    return payslips
+      .map((p) => ({ p, slip: toPayslip(p, String(e.id_number ?? ""), name) }))
+      .sort(
+        (a, b) =>
+          b.p.year - a.p.year ||
+          b.p.month - a.p.month ||
+          (b.p.cutoff === "1-15" ? 0 : 1) - (a.p.cutoff === "1-15" ? 0 : 1),
+      );
+  }, [employee, payslips]);
+
   // Downloads straight from the tab: no redirect to another page.
   const handleDownload = async (url: string, fallbackName: string) => {
     setDownloadingUrl(url);
@@ -479,10 +1159,32 @@ export default function EmployeeProfileView() {
     }
   };
 
+  const countOf = useCallback(
+    (t: ProfileTab): number | null => {
+      if (t === "documents")
+        return documents
+          ? Object.values(documents).reduce(
+              (n, list) => n + (list?.length ?? 0),
+              0,
+            )
+          : null;
+      if (t === "payroll") return payslips ? payslips.length : null;
+      return null;
+    },
+    [documents, payslips],
+  );
+
+  /* ── Loading / error ── */
+
   if (loading) {
     return (
-      <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+      <div className="w-full min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
+        <div className="h-[520px] animate-pulse rounded-3xl bg-gradient-to-br from-[#0B2A5B]/80 to-[#1260B8]/60 lg:h-[500px]" />
+        <div className="h-12 w-72 animate-pulse rounded-full bg-slate-200" />
+        <div className="grid gap-4 md:grid-cols-6">
+          <div className="h-44 animate-pulse rounded-2xl bg-slate-100 md:col-span-4" />
+          <div className="h-44 animate-pulse rounded-2xl bg-slate-100 md:col-span-2" />
+        </div>
       </div>
     );
   }
@@ -490,15 +1192,19 @@ export default function EmployeeProfileView() {
   if (error || !employee) {
     return (
       <div className="w-full min-w-0 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
-        <Card className="max-w-xl rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+        <div className="max-w-xl rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           {error ??
             "Your account isn't linked to an employee record yet. Please contact HR."}
-        </Card>
+        </div>
       </div>
     );
   }
 
+  /* ── Derived values ── */
+
   const e = employee as any;
+  const fullName = getFullName(employee);
+  const firstName = String(e.first_name ?? "").trim();
   const initials =
     `${(e.first_name ?? "").charAt(0)}${(e.last_name ?? "").charAt(0)}`.toUpperCase() ||
     "?";
@@ -515,291 +1221,474 @@ export default function EmployeeProfileView() {
     .filter(Boolean)
     .join(", ");
 
-  return (
-    <section className="w-full min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
-      {/* Header */}
-      <header className="overflow-hidden rounded-2xl bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow-lg">
-        <div className="flex items-center gap-4 p-5 sm:p-7">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-white/15 text-xl font-bold ring-1 ring-white/20 sm:h-16 sm:w-16">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <h1 className="break-words text-2xl font-bold tracking-tight sm:text-3xl">
-              {getFullName(employee)}
-            </h1>
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-blue-100">
-              <span>ID Number: {e.id_number}</span>
-              {e.position && (
-                <span className="inline-flex items-center gap-1">
-                  <Briefcase className="h-3.5 w-3.5" />
-                  {e.position}
-                </span>
-              )}
-            </p>
-          </div>
-        </div>
-      </header>
+  const tenure = tenureInfo(e.date_hired);
+  const birthdayToday = isBirthdayToday(e.birthday);
+  const typeLabel = e.is_regular ? "Regular" : "Probationary";
 
-      {/* Tabs */}
-      <div className="flex gap-1 border-b border-slate-200">
-        {PROFILE_TABS.map((t) => {
-          const Icon = t.icon;
-          return (
-            <button
-              key={t.key}
-              className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
-                tab === t.key
-                  ? "border-blue-600 text-blue-600"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-              type="button"
-              onClick={() => setTab(t.key)}
-            >
-              <Icon className="h-4 w-4" />
-              {t.label}
-            </button>
-          );
-        })}
+  // Profile completeness: IDs and contact details HR still needs.
+  const idChecks = [
+    e.sss_number,
+    e.philhealth_number,
+    e.pagibig_number,
+    e.tin_number,
+  ];
+  const checks = [
+    ...idChecks,
+    e.mobile_number,
+    e.email_address,
+    e.emergency_contact_name,
+    e.emergency_contact_mobile_number,
+    e.birthday,
+    address,
+  ];
+  const completeness = Math.round(
+    (checks.filter(Boolean).length / checks.length) * 100,
+  );
+  const pendingIds = idChecks.filter((v) => !v).length;
+
+  const badge: BadgeData = {
+    name: fullName,
+    position: e.position,
+    department: e.department,
+    idNumber: String(e.id_number ?? ""),
+    photo: photoUrl,
+    initials,
+    hired: formatDate(e.date_hired),
+    type: typeLabel,
+    status: e.status,
+    email: e.email_address,
+  };
+
+  const latestSlip = slips[0];
+  const sparkSlips = slips.slice(0, 8).reverse();
+  const sparkMax = Math.max(1, ...sparkSlips.map((s) => s.slip.netPay));
+  const years = Array.from(new Set(slips.map((s) => s.p.year)));
+
+  /* ── Tab content ── */
+
+  const profileTab = (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-6">
+      <Panel
+        bar={TONE.blue.bar}
+        className="md:col-span-4"
+        icon={Briefcase}
+        iconClass={TONE.blue.icon}
+        index={0}
+        title="Employment"
+      >
+        <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
+          <InfoRow label="Department" value={e.department} />
+          <InfoRow label="Position" value={e.position} />
+          <InfoRow label="Date Hired" value={formatDate(e.date_hired)} />
+          <InfoRow label="Type" value={typeLabel} />
+          {e.is_regular ? (
+            <InfoRow
+              label="Date Regularized"
+              value={formatDate(e.regularization_date)}
+            />
+          ) : null}
+          <InfoRow label="Status" value={e.status} />
+        </div>
+      </Panel>
+
+      <Panel
+        action={
+          <button
+            aria-label={showSalary ? "Hide salary" : "Show salary"}
+            aria-pressed={showSalary}
+            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+            type="button"
+            onClick={() => setShowSalary((v) => !v)}
+          >
+            {showSalary ? (
+              <EyeOff className="h-4 w-4" />
+            ) : (
+              <Eye className="h-4 w-4" />
+            )}
+          </button>
+        }
+        bar={TONE.emerald.bar}
+        className="md:col-span-2"
+        icon={Banknote}
+        iconClass={TONE.emerald.icon}
+        index={1}
+        title="Salary"
+      >
+        <div className="space-y-3">
+          <InfoRow
+            label="Basic Salary"
+            masked={!showSalary}
+            value={formatCurrency(e.salary)}
+          />
+          <InfoRow
+            label="De Minimis"
+            masked={!showSalary}
+            value={formatCurrency(e.de_minimis)}
+          />
+          {Array.isArray(e.allowances) &&
+            e.allowances.map(
+              (a: { label: string; amount: unknown }, i: number) => (
+                <InfoRow
+                  key={`${a.label}-${i}`}
+                  label={a.label}
+                  masked={!showSalary}
+                  value={formatCurrency(a.amount as string | number)}
+                />
+              ),
+            )}
+          {!showSalary && (
+            <p className="text-[11px] text-slate-400">
+              Hidden for privacy. Tap the eye to show.
+            </p>
+          )}
+        </div>
+      </Panel>
+
+      <Panel
+        bar={TONE.violet.bar}
+        className="md:col-span-3"
+        icon={CreditCard}
+        iconClass={TONE.violet.icon}
+        index={2}
+        title="Government IDs"
+      >
+        <div className="grid grid-cols-2 gap-x-4 gap-y-4">
+          <InfoRow copy label="SSS" value={e.sss_number || PENDING_LABEL} />
+          <InfoRow
+            copy
+            label="PhilHealth"
+            value={e.philhealth_number || PENDING_LABEL}
+          />
+          <InfoRow
+            copy
+            label="Pag-IBIG"
+            value={e.pagibig_number || PENDING_LABEL}
+          />
+          <InfoRow copy label="TIN" value={e.tin_number || PENDING_LABEL} />
+        </div>
+      </Panel>
+
+      <Panel
+        bar={TONE.cyan.bar}
+        className="md:col-span-3"
+        icon={Phone}
+        iconClass={TONE.cyan.icon}
+        index={3}
+        title="Contact"
+      >
+        <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+          <InfoRow
+            href={
+              e.mobile_number
+                ? `tel:${String(e.mobile_number).replace(/[^\d+]/g, "")}`
+                : undefined
+            }
+            label="Mobile"
+            value={formatMobileNumber(e.mobile_number)}
+          />
+          <InfoRow
+            href={e.email_address ? `mailto:${e.email_address}` : undefined}
+            label="Email"
+            value={e.email_address}
+          />
+          <InfoRow label="Emergency Contact" value={e.emergency_contact_name} />
+          <InfoRow
+            href={
+              e.emergency_contact_mobile_number
+                ? `tel:${String(e.emergency_contact_mobile_number).replace(/[^\d+]/g, "")}`
+                : undefined
+            }
+            label="Emergency Mobile"
+            value={formatMobileNumber(e.emergency_contact_mobile_number)}
+          />
+        </div>
+      </Panel>
+
+      <Panel
+        bar={TONE.rose.bar}
+        className="md:col-span-2"
+        icon={UserRound}
+        iconClass={TONE.rose.icon}
+        index={4}
+        title="Personal"
+      >
+        <div className="grid grid-cols-2 gap-x-4 gap-y-4">
+          <InfoRow label="Birthday" value={formatDate(e.birthday)} />
+          <InfoRow label="Gender" value={e.gender} />
+          <InfoRow label="Civil Status" value={e.civil_status} />
+          <InfoRow label="Birthplace" value={e.birthplace} />
+        </div>
+      </Panel>
+
+      <Panel
+        bar={TONE.amber.bar}
+        className="md:col-span-2"
+        icon={Users}
+        iconClass={TONE.amber.icon}
+        index={5}
+        title="Family"
+      >
+        <div className="space-y-4">
+          <InfoRow
+            label="Mother's Name"
+            value={joinName(
+              e.m_first_name,
+              e.m_middle_name,
+              e.m_last_name,
+              e.m_suffix,
+            )}
+          />
+          <InfoRow
+            label="Father's Name"
+            value={joinName(
+              e.f_first_name,
+              e.f_middle_name,
+              e.f_last_name,
+              e.f_suffix,
+            )}
+          />
+        </div>
+      </Panel>
+
+      <Panel
+        bar={TONE.blue.bar}
+        className="md:col-span-2"
+        icon={MapPin}
+        iconClass={TONE.blue.icon}
+        index={6}
+        title="Address"
+      >
+        <InfoRow label="Home address" value={address} />
+      </Panel>
+
+      <div className="md:col-span-6">
+        <Note>
+          This page is view only. To update your information, please contact HR.
+        </Note>
+      </div>
+    </div>
+  );
+
+  const documentsTab = (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {DOCUMENTS.map(
+          ({ key, label, icon, iconClass, bar, emptyText }, index) => {
+            const items = documents?.[key] ?? [];
+
+            return (
+              <Panel
+                action={
+                  !documentsLoading && documents !== null ? (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-600">
+                      {items.length}
+                    </span>
+                  ) : null
+                }
+                bar={bar}
+                icon={icon}
+                iconClass={iconClass}
+                index={index}
+                key={key}
+                title={label}
+              >
+                {documentsLoading || documents === null ? (
+                  <div className="h-12 animate-pulse rounded-xl bg-slate-100" />
+                ) : items.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-500">
+                    {emptyText}
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {items.map((item) => (
+                      <li
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 transition hover:border-slate-200 hover:bg-white"
+                        key={item.id}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="flex h-9 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-400"
+                          >
+                            <FileText className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-800">
+                              {item.label || `#${item.id}`}
+                            </p>
+                            {item.date && (
+                              <p className="text-xs text-slate-500">
+                                {formatDate(item.date)}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {item.evaluation ? (
+                            /* Performance appraisal: generated in the browser */
+                            <button
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+                              disabled={downloadingUrl !== null}
+                              type="button"
+                              onClick={() => void handleAppraisalDownload(item)}
+                            >
+                              {downloadingUrl === `appraisal-${item.id}` ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              DOCX
+                            </button>
+                          ) : item.downloads.length === 0 ? (
+                            <span className="text-[11px] text-slate-400">
+                              Ask HR for a copy
+                            </span>
+                          ) : (
+                            item.downloads.map((d) => (
+                              <button
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
+                                disabled={downloadingUrl !== null}
+                                key={d.url}
+                                type="button"
+                                onClick={() =>
+                                  handleDownload(
+                                    d.url,
+                                    `${item.label || label}.${d.label === "PDF" ? "pdf" : "docx"}`,
+                                  )
+                                }
+                              >
+                                {downloadingUrl === d.url ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="h-3.5 w-3.5" />
+                                )}
+                                {d.label}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+            );
+          },
+        )}
       </div>
 
-      {tab === "profile" ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-          <Section icon={Briefcase} title="Employment">
-            <InfoRow label="Department" value={e.department} />
-            <InfoRow label="Position" value={e.position} />
-            <InfoRow label="Date Hired" value={formatDate(e.date_hired)} />
-            <InfoRow
-              label="Type"
-              value={e.is_regular ? "Regular" : "Probationary"}
-            />
-            {e.is_regular ? (
-              <InfoRow
-                label="Date Regularized"
-                value={formatDate(e.regularization_date)}
-              />
-            ) : null}
-            <InfoRow label="Status" value={e.status} />
-          </Section>
+      <Note>
+        Documents are prepared by HR. If something is missing or needs updating,
+        please contact HR.
+      </Note>
+    </div>
+  );
 
-          <Section icon={UserRound} title="Personal Information">
-            <InfoRow label="Birthday" value={formatDate(e.birthday)} />
-            <InfoRow label="Birthplace" value={e.birthplace} />
-            <InfoRow label="Civil Status" value={e.civil_status} />
-            <InfoRow label="Gender" value={e.gender} />
-          </Section>
-
-          <Section icon={CreditCard} title="Government ID Numbers">
-            <InfoRow label="SSS" value={e.sss_number || PENDING_LABEL} />
-            <InfoRow
-              label="PhilHealth"
-              value={e.philhealth_number || PENDING_LABEL}
-            />
-            <InfoRow
-              label="Pag-IBIG"
-              value={e.pagibig_number || PENDING_LABEL}
-            />
-            <InfoRow label="TIN" value={e.tin_number || PENDING_LABEL} />
-          </Section>
-
-          <Section icon={Banknote} title="Salary">
-            <InfoRow label="Basic Salary" value={formatCurrency(e.salary)} />
-            <InfoRow label="De Minimis" value={formatCurrency(e.de_minimis)} />
-            {Array.isArray(e.allowances) &&
-              e.allowances.map(
-                (a: { label: string; amount: unknown }, i: number) => (
-                  <InfoRow
-                    key={`${a.label}-${i}`}
-                    label={a.label}
-                    value={formatCurrency(a.amount as string | number)}
-                  />
-                ),
-              )}
-          </Section>
-
-          <Section icon={Phone} title="Contact Information">
-            <InfoRow
-              href={
-                e.mobile_number
-                  ? `tel:${String(e.mobile_number).replace(/[^\d+]/g, "")}`
-                  : undefined
-              }
-              label="Mobile"
-              value={formatMobileNumber(e.mobile_number)}
-            />
-            <InfoRow label="Email" value={e.email_address} />
-            <InfoRow
-              label="Emergency Contact"
-              value={e.emergency_contact_name}
-            />
-            <InfoRow
-              label="Emergency Mobile"
-              value={formatMobileNumber(e.emergency_contact_mobile_number)}
-            />
-            <div className="col-span-2">
-              <InfoRow label="Address" value={address} />
-            </div>
-          </Section>
-
-          <Section icon={Users} title="Family Information">
-            <InfoRow
-              label="Mother's Name"
-              value={joinName(
-                e.m_first_name,
-                e.m_middle_name,
-                e.m_last_name,
-                e.m_suffix,
-              )}
-            />
-            <InfoRow
-              label="Father's Name"
-              value={joinName(
-                e.f_first_name,
-                e.f_middle_name,
-                e.f_last_name,
-                e.f_suffix,
-              )}
-            />
-          </Section>
-
-          <p className="text-center text-xs text-slate-500 lg:col-span-2 2xl:col-span-3">
-            This page is view only. To update your information, please contact
-            HR.
-          </p>
-        </div>
-      ) : tab === "documents" ? (
+  const payrollTab = (
+    <div className="space-y-4">
+      {payslipsLoading || payslips === null ? (
         <div className="space-y-3">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {DOCUMENTS.map(
-              ({ key, label, icon: Icon, iconClass, emptyText }) => {
-                const items = documents?.[key] ?? [];
-
-                return (
-                  <Card
-                    key={key}
-                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-                  >
-                    <div className="mb-3 flex items-center gap-2 border-b border-slate-100 pb-2.5">
-                      <span
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconClass}`}
-                      >
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        {label}
-                      </h3>
-                    </div>
-
-                    {documentsLoading || documents === null ? (
-                      <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
-                    ) : items.length === 0 ? (
-                      <p className="text-xs text-slate-500">{emptyText}</p>
-                    ) : (
-                      <ul className="space-y-2">
-                        {items.map((item) => (
-                          <li
-                            key={item.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-slate-800">
-                                {item.label || `#${item.id}`}
-                              </p>
-                              {item.date && (
-                                <p className="text-xs text-slate-500">
-                                  {formatDate(item.date)}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1.5">
-                              {item.evaluation ? (
-                                /* Performance appraisal: generated in the browser */
-                                <button
-                                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-                                  disabled={downloadingUrl !== null}
-                                  type="button"
-                                  onClick={() =>
-                                    void handleAppraisalDownload(item)
-                                  }
-                                >
-                                  {downloadingUrl === `appraisal-${item.id}` ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Download className="h-3.5 w-3.5" />
-                                  )}
-                                  DOCX
-                                </button>
-                              ) : item.downloads.length === 0 ? (
-                                <span className="text-[11px] text-slate-400">
-                                  Ask HR for a copy
-                                </span>
-                              ) : (
-                                item.downloads.map((d) => (
-                                  <button
-                                    key={d.url}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-50"
-                                    disabled={downloadingUrl !== null}
-                                    type="button"
-                                    onClick={() =>
-                                      handleDownload(
-                                        d.url,
-                                        `${item.label || label}.${d.label === "PDF" ? "pdf" : "docx"}`,
-                                      )
-                                    }
-                                  >
-                                    {downloadingUrl === d.url ? (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    ) : (
-                                      <Download className="h-3.5 w-3.5" />
-                                    )}
-                                    {d.label}
-                                  </button>
-                                ))
-                              )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </Card>
-                );
-              },
-            )}
-          </div>
-
-          <p className="text-center text-xs text-slate-500">
-            Documents are prepared by HR. If something is missing or needs
-            updating, please contact HR.
+          <div className="h-36 animate-pulse rounded-2xl bg-slate-100" />
+          <div className="h-14 animate-pulse rounded-xl bg-slate-100" />
+          <div className="h-14 animate-pulse rounded-xl bg-slate-100" />
+        </div>
+      ) : slips.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+            <Receipt aria-hidden="true" className="h-6 w-6" />
+          </span>
+          <p className="mt-3 text-sm font-semibold text-slate-800">
+            No payslips available yet
+          </p>
+          <p className="text-xs text-slate-500">
+            They show up here once HR/Accounting issues them.
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          <Card className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            {payslipsLoading || payslips === null ? (
-              <div className="space-y-2 p-4">
-                <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
-                <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
-                <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+        <>
+          {/* Latest net pay + recent trend */}
+          <motion.div
+            className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#041E3E] via-[#0B2A5B] to-[#1260B8] p-5 text-white shadow-lg sm:p-6"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,0.16)_1px,transparent_1px)] [background-size:10px_10px]"
+            />
+            <div className="relative flex flex-wrap items-end justify-between gap-5">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-[#9CC4F5]">
+                  Latest net pay
+                </p>
+                <p
+                  className={`mt-1 text-3xl font-bold tabular-nums sm:text-4xl ${SERIF}`}
+                >
+                  {peso(latestSlip.slip.netPay)}
+                </p>
+                <p className="mt-1 text-xs text-white/70">
+                  {MONTHS[latestSlip.p.month - 1]} {periodLabel(latestSlip.p)},{" "}
+                  {latestSlip.p.year}
+                </p>
               </div>
-            ) : payslips.length === 0 ? (
-              <p className="p-6 text-center text-sm text-slate-500">
-                No payslips available yet.
-              </p>
-            ) : (
-              <ul className="divide-y divide-slate-100">
-                {payslips.map((p) => {
-                  const slip = toPayslip(
-                    p,
-                    String(e.id_number ?? ""),
-                    getFullName(employee),
-                  );
 
+              <div
+                aria-label="Net pay of your recent payslips"
+                className="flex h-16 items-end gap-1.5"
+                role="img"
+              >
+                {sparkSlips.map((s, i) => {
+                  const last = i === sparkSlips.length - 1;
                   return (
-                    <li
+                    <motion.span
+                      className={`w-3 rounded-t-md ${
+                        last ? "bg-[#F7C948]" : "bg-white/35"
+                      }`}
+                      initial={{ height: 0 }}
+                      animate={{
+                        height: `${Math.max(12, (s.slip.netPay / sparkMax) * 100)}%`,
+                      }}
+                      key={`${s.p.year}-${s.p.month}-${s.p.cutoff}`}
+                      title={`${MONTHS[s.p.month - 1]} ${periodLabel(s.p)}: ${peso(s.slip.netPay)}`}
+                      transition={{ duration: 0.6, delay: 0.2 + i * 0.05 }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          </motion.div>
+
+          {years.map((year) => (
+            <div key={year}>
+              <h3
+                className={`mb-2 flex items-center gap-3 text-sm font-bold text-[#041E3E] ${SERIF}`}
+              >
+                {year}
+                <span className="h-px flex-1 bg-slate-200" />
+              </h3>
+              <ul className="space-y-2">
+                {slips
+                  .filter((s) => s.p.year === year)
+                  .map(({ p, slip }, i) => (
+                    <motion.li
+                      className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition-shadow hover:shadow-md"
+                      initial={{ opacity: 0, x: -12 }}
+                      animate={{ opacity: 1, x: 0 }}
                       key={`${p.year}-${p.month}-${p.cutoff}`}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                      transition={{ duration: 0.35, delay: i * 0.04 }}
                     >
-                      <div className="min-w-0">
+                      <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-[#1260B8]/10 text-[#0F55AB]">
+                        <span className="text-[10px] font-bold uppercase leading-none">
+                          {MONTHS[p.month - 1].slice(0, 3)}
+                        </span>
+                        <span className="mt-0.5 text-[11px] font-semibold leading-none">
+                          {periodLabel(p)}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-slate-900">
                           {MONTHS[p.month - 1]} {periodLabel(p)}, {p.year}
                         </p>
@@ -813,7 +1702,7 @@ export default function EmployeeProfileView() {
 
                       <div className="flex items-center gap-1.5">
                         <button
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
                           type="button"
                           onClick={() => setOpenSlip(slip)}
                         >
@@ -821,7 +1710,7 @@ export default function EmployeeProfileView() {
                           View
                         </button>
                         <button
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700"
                           type="button"
                           onClick={() => downloadPayslip(slip)}
                         >
@@ -829,71 +1718,309 @@ export default function EmployeeProfileView() {
                           PNG
                         </button>
                       </div>
-                    </li>
-                  );
-                })}
+                    </motion.li>
+                  ))}
               </ul>
-            )}
-          </Card>
-
-          <p className="text-center text-xs text-slate-500">
-            Payslips are issued by HR/Accounting. If something looks wrong,
-            please contact HR.
-          </p>
-        </div>
+            </div>
+          ))}
+        </>
       )}
 
-      {/* Payslip preview */}
-      {openSlip && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-start justify-between border-b border-slate-200 px-5 py-3">
-              <div className="min-w-0">
-                <h2 className="truncate text-base font-semibold text-slate-900">
-                  {MONTHS[openSlip.month - 1]} {periodLabel(openSlip)},{" "}
-                  {openSlip.year}
-                </h2>
-                <p className="text-sm text-slate-500">{openSlip.name}</p>
+      <Note>
+        Payslips are issued by HR/Accounting. If something looks wrong, please
+        contact HR.
+      </Note>
+    </div>
+  );
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <section
+        className={`${lora.variable} w-full min-w-0 space-y-6 px-4 py-5 sm:px-6 sm:py-8 lg:px-8`}
+      >
+        {/* Hero: badge + greeting + live stats */}
+        <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-[#041E3E] via-[#0B2A5B] to-[#1260B8] text-white shadow-xl">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 -z-10 [background-image:linear-gradient(rgba(156,196,245,0.09)_1px,transparent_1px),linear-gradient(90deg,rgba(156,196,245,0.09)_1px,transparent_1px)] [background-size:36px_36px] [mask-image:radial-gradient(ellipse_at_30%_40%,black_20%,transparent_75%)]"
+          />
+          <motion.div
+            aria-hidden="true"
+            className="absolute -right-20 -top-24 -z-10 h-80 w-80 rounded-full bg-[#5B9BEA]/25 blur-3xl"
+            animate={{ x: [0, 30, 0], y: [0, 20, 0], scale: [1, 1.12, 1] }}
+            transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
+          />
+          <motion.div
+            aria-hidden="true"
+            className="absolute -bottom-28 left-1/3 -z-10 h-72 w-72 rounded-full bg-[#F7C948]/10 blur-3xl"
+            animate={{ x: [0, -26, 0], y: [0, -16, 0], scale: [1, 1.15, 1] }}
+            transition={{ duration: 15, repeat: Infinity, ease: "easeInOut" }}
+          />
+
+          <div className="flex flex-col items-center gap-2 lg:flex-row lg:items-stretch lg:gap-10 lg:px-12">
+            <div className="shrink-0 pb-6 lg:pb-8">
+              <IdBadge b={badge} />
+            </div>
+
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-5 px-6 pb-8 sm:px-8 lg:px-0 lg:py-10">
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5 }}
+              >
+                <p className="text-sm text-[#9CC4F5]">
+                  {greeting()}
+                  {firstName ? `, ${firstName}` : ""}
+                </p>
+                <h1
+                  className={`mt-1 break-words text-3xl font-bold leading-tight tracking-tight sm:text-4xl ${SERIF}`}
+                >
+                  {fullName}
+                </h1>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium">
+                  {e.position && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 ring-1 ring-white/20">
+                      <Briefcase aria-hidden="true" className="h-3.5 w-3.5" />
+                      {e.position}
+                    </span>
+                  )}
+                  {e.department && (
+                    <span className="rounded-full bg-white/10 px-3 py-1 ring-1 ring-white/15">
+                      {e.department}
+                    </span>
+                  )}
+                  <span className="rounded-full bg-white/10 px-3 py-1 ring-1 ring-white/15">
+                    {typeLabel}
+                  </span>
+                  {e.status && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-emerald-200 ring-1 ring-emerald-300/30">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+                      {e.status}
+                    </span>
+                  )}
+                </div>
+              </motion.div>
+
+              {(birthdayToday || tenure?.anniversaryToday) && (
+                <motion.p
+                  className="inline-flex w-fit items-center gap-2 rounded-full bg-gradient-to-r from-[#F7C948]/30 to-[#F7C948]/10 px-4 py-2 text-sm font-semibold text-[#FFE9A6] ring-1 ring-[#F7C948]/40"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{
+                    type: "spring",
+                    stiffness: 260,
+                    damping: 16,
+                    delay: 0.3,
+                  }}
+                >
+                  {birthdayToday
+                    ? `🥳 Happy birthday${firstName ? `, ${firstName}` : ""}!`
+                    : `🏅 Happy ${tenure?.nextYears}-year work anniversary!`}
+                </motion.p>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <GlassTile delay={0.1} label="With us">
+                  {tenure ? (
+                    <>
+                      <p
+                        className={`mt-1.5 text-3xl font-bold tabular-nums ${SERIF}`}
+                      >
+                        <AnimatedNumber value={tenure.days} />
+                      </p>
+                      <p className="text-xs text-white/70">
+                        days
+                        {tenure.years > 0 &&
+                          ` · ${tenure.years} ${tenure.years === 1 ? "yr" : "yrs"}`}
+                        {` ${tenure.months} ${tenure.months === 1 ? "mo" : "mos"}`}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-1.5 text-2xl font-bold">—</p>
+                  )}
+                </GlassTile>
+
+                <GlassTile delay={0.2} label="Next anniversary">
+                  {tenure ? (
+                    <>
+                      <p
+                        className={`mt-1.5 text-3xl font-bold tabular-nums ${SERIF}`}
+                      >
+                        {tenure.toNext === 0 ? (
+                          "Today"
+                        ) : (
+                          <AnimatedNumber value={tenure.toNext} />
+                        )}
+                      </p>
+                      <p className="text-xs text-white/70">
+                        {tenure.toNext === 0 ? "🎉" : "days · "}
+                        {tenure.nextDate.toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                        })}{" "}
+                        ({tenure.nextYears}{" "}
+                        {tenure.nextYears === 1 ? "yr" : "yrs"})
+                      </p>
+                    </>
+                  ) : (
+                    <p className="mt-1.5 text-2xl font-bold">—</p>
+                  )}
+                </GlassTile>
+
+                <GlassTile delay={0.3} label="Profile">
+                  <div className="mt-1.5 flex items-center gap-3">
+                    <ProgressRing value={completeness} />
+                    <p className="text-xs leading-5 text-white/75">
+                      {pendingIds > 0
+                        ? `${pendingIds} government ${pendingIds === 1 ? "ID" : "IDs"} pending`
+                        : completeness === 100
+                          ? "All set!"
+                          : "Almost complete"}
+                    </p>
+                  </div>
+                </GlassTile>
               </div>
-              <button
-                aria-label="Close"
-                className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
-                type="button"
-                onClick={() => setOpenSlip(null)}
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-auto bg-slate-50 p-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                alt="Payslip"
-                className="mx-auto w-full border border-slate-200 bg-white shadow-sm"
-                src={payslipDataUrl(openSlip)}
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
-              <button
-                className="rounded-md px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"
-                type="button"
-                onClick={() => setOpenSlip(null)}
-              >
-                Close
-              </button>
-              <button
-                className="inline-flex items-center gap-2 rounded-md bg-gradient-to-r from-blue-600 to-purple-600 px-3 py-2 text-sm font-medium text-white"
-                type="button"
-                onClick={() => downloadPayslip(openSlip)}
-              >
-                <Download className="h-4 w-4" />
-                Download PNG
-              </button>
             </div>
           </div>
+        </header>
+
+        {/* Tabs */}
+        <div
+          aria-label="Profile sections"
+          className="relative inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-white p-1 shadow-sm ring-1 ring-slate-200"
+          role="tablist"
+        >
+          {PROFILE_TABS.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.key;
+            const count = countOf(t.key);
+            return (
+              <button
+                aria-selected={active}
+                className={`relative inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 ${
+                  active ? "text-white" : "text-slate-500 hover:text-slate-800"
+                }`}
+                key={t.key}
+                role="tab"
+                type="button"
+                onClick={() => setTab(t.key)}
+              >
+                {active && (
+                  <motion.span
+                    className="absolute inset-0 rounded-full bg-gradient-to-r from-[#0F55AB] to-[#1260B8] shadow"
+                    layoutId="profile-tab-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                  />
+                )}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <Icon aria-hidden="true" className="h-4 w-4" />
+                  {t.label}
+                  {count !== null && (
+                    <span
+                      className={`rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums ${
+                        active
+                          ? "bg-white/25 text-white"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
-    </section>
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0, y: 10 }}
+            key={tab}
+            role="tabpanel"
+            transition={{ duration: 0.2 }}
+          >
+            {tab === "profile"
+              ? profileTab
+              : tab === "documents"
+                ? documentsTab
+                : payrollTab}
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Payslip preview */}
+        <AnimatePresence>
+          {openSlip && (
+            <motion.div
+              animate={{ opacity: 1 }}
+              className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+              exit={{ opacity: 0 }}
+              initial={{ opacity: 0 }}
+              onClick={() => setOpenSlip(null)}
+            >
+              <motion.div
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                aria-label="Payslip preview"
+                aria-modal="true"
+                className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+                exit={{ opacity: 0, y: 16, scale: 0.97 }}
+                initial={{ opacity: 0, y: 24, scale: 0.97 }}
+                role="dialog"
+                transition={{ type: "spring", stiffness: 320, damping: 28 }}
+                onClick={(ev) => ev.stopPropagation()}
+              >
+                <div className="flex items-start justify-between border-b border-slate-200 px-5 py-3">
+                  <div className="min-w-0">
+                    <h2
+                      className={`truncate text-base font-bold text-[#041E3E] ${SERIF}`}
+                    >
+                      {MONTHS[openSlip.month - 1]} {periodLabel(openSlip)},{" "}
+                      {openSlip.year}
+                    </h2>
+                    <p className="text-sm text-slate-500">{openSlip.name}</p>
+                  </div>
+                  <button
+                    aria-label="Close"
+                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                    type="button"
+                    onClick={() => setOpenSlip(null)}
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-auto bg-slate-50 p-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    alt="Payslip"
+                    className="mx-auto w-full border border-slate-200 bg-white shadow-sm"
+                    src={payslipDataUrl(openSlip)}
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
+                  <button
+                    className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"
+                    type="button"
+                    onClick={() => setOpenSlip(null)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#0F55AB] to-[#1260B8] px-3 py-2 text-sm font-semibold text-white shadow"
+                    type="button"
+                    onClick={() => downloadPayslip(openSlip)}
+                  >
+                    <Download className="h-4 w-4" />
+                    Download PNG
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </section>
+    </MotionConfig>
   );
 }
