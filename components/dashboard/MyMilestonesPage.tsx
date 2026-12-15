@@ -1,8 +1,9 @@
 "use client";
 // components/dashboard/MyMilestonesPage.tsx
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  Award,
   BadgeCheck,
   CalendarDays,
   ClipboardCheck,
@@ -11,6 +12,7 @@ import {
   Rocket,
   Sparkles,
   Trophy,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -22,6 +24,7 @@ import {
   useEmployeeAccount,
   type Milestone,
 } from "@/lib/employee-account";
+import { adminFetch } from "@/lib/admin-fetch";
 
 type Tone = {
   icon: LucideIcon;
@@ -43,6 +46,18 @@ const TONES: Record<string, Tone> = {
     dot: "bg-blue-600 text-white ring-blue-100",
     card: "border-l-blue-600",
     chip: "bg-blue-50 text-blue-700",
+  },
+  promotion: {
+    icon: TrendingUp,
+    dot: "bg-teal-600 text-white ring-teal-100",
+    card: "border-l-teal-600",
+    chip: "bg-teal-50 text-teal-700",
+  },
+  anniversary: {
+    icon: Award,
+    dot: "bg-orange-500 text-white ring-orange-100",
+    card: "border-l-orange-500",
+    chip: "bg-orange-50 text-orange-700",
   },
   evaluation: {
     icon: ClipboardCheck,
@@ -66,6 +81,10 @@ const TONES: Record<string, Tone> = {
 
 function toneFor(text: string): { tone: Tone; label: string } {
   const t = text.toLowerCase();
+  if (t.includes("anniversary"))
+    return { tone: TONES.anniversary, label: "Anniversary" };
+  if (t.includes("promot") || t.includes("demot"))
+    return { tone: TONES.promotion, label: "Position change" };
   if (t.includes("onboarding"))
     return { tone: TONES.onboarding, label: "Onboarding" };
   if (t.includes("regular"))
@@ -76,6 +95,111 @@ function toneFor(text: string): { tone: Tone; label: string } {
     return { tone: TONES.request, label: "Request" };
   return { tone: TONES.other, label: "Milestone" };
 }
+
+/* ── Auto milestones (galing sa masterfile fields) ─────────────────────── */
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const toYMD = (d: Date) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+type PositionHistoryEntry = {
+  action?: string;
+  old_position?: string | null;
+  new_position?: string | null;
+  effective_date?: string | null;
+};
+
+// Si Milestone.id ay hindi ko alam kung string o number sa lib mo,
+// kaya naka-cast. Prefix na "auto-" para hindi mag-conflict sa manual ids.
+const makeMilestone = (
+  key: string,
+  date: string,
+  particulars: string,
+  notes = "",
+): Milestone =>
+  ({
+    id: `auto-${key}`,
+    date,
+    particulars,
+    notes,
+  }) as unknown as Milestone;
+
+function buildAutoMilestones(
+  employee: any,
+  history: PositionHistoryEntry[],
+): Milestone[] {
+  if (!employee) return [];
+  const today = toYMD(startOfToday());
+  const out: Milestone[] = [];
+
+  // Regularization (kung lumipas na ang petsa)
+  const reg = String(employee.regularization_date ?? "").slice(0, 10);
+  if (reg && reg <= today) {
+    out.push(
+      makeMilestone(
+        "regularization",
+        reg,
+        "Regularization",
+        "You became a regular employee.",
+      ),
+    );
+  }
+
+  // Promotion / Demotion
+  history.forEach((h, i) => {
+    const date = String(h.effective_date ?? "").slice(0, 10);
+    if (!date || date > today || !h.new_position) return;
+    const demoted = h.action === "Demote";
+    out.push(
+      makeMilestone(
+        `position-${i}-${date}`,
+        date,
+        `${demoted ? "Demoted" : "Promoted"} to ${h.new_position}`,
+        h.old_position ? `From ${h.old_position}` : "",
+      ),
+    );
+  });
+
+  // Work anniversaries (1 year pataas, hanggang ngayon)
+  const hired = dayPart(employee.date_hired);
+  const m = hired?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) {
+    const [hy, hm, hd] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const thisYear = startOfToday().getFullYear();
+    for (let y = hy + 1; y <= thisYear; y++) {
+      // Feb 29 hires: Feb 28 kapag hindi leap year
+      const day = hm === 2 && hd === 29 && !isLeap(y) ? 28 : hd;
+      const date = `${y}-${pad(hm)}-${pad(day)}`;
+      if (date > today) break;
+      const years = y - hy;
+      out.push(
+        makeMilestone(
+          `anniversary-${years}`,
+          date,
+          `${years} ${years === 1 ? "year" : "years"} work anniversary`,
+          "Thank you for your service!",
+        ),
+      );
+    }
+  }
+
+  return out;
+}
+
+// Alisin ang auto milestone kung may kapareho na (same date + same uri)
+// sa galing sa buildMilestones.
+function mergeMilestones(base: Milestone[], auto: Milestone[]): Milestone[] {
+  const sig = (m: Milestone) =>
+    `${String(m.date).slice(0, 10)}|${toneFor(m.particulars).label}`;
+  const seen = new Set(base.map(sig));
+  const extra = auto.filter((m) => !seen.has(sig(m)));
+  return [...base, ...extra].sort((a, b) =>
+    String(b.date).localeCompare(String(a.date)),
+  );
+}
+
+/* ── Helpers ───────────────────────────────────────────────────────────── */
 
 function relativeTime(day: string) {
   const diff = Math.round(
@@ -134,17 +258,44 @@ function StatTile({
 
 export default function MyMilestonesPage() {
   const { employee, manual, loaded, error } = useEmployeeAccount(true);
+  const [history, setHistory] = useState<PositionHistoryEntry[]>([]);
+
+  // Position history (promotion / demotion) ng naka-login na employee.
+  useEffect(() => {
+    const id = (employee as any)?.id;
+    if (!id) return;
+    let cancelled = false;
+
+    adminFetch(`/api/employee-masterfile/${id}/position-history`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && Array.isArray(d?.data)) setHistory(d.data);
+      })
+      .catch(() => {
+        /* walang access o walang history: huwag sirain ang page */
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [employee]);
 
   const milestones = useMemo(
-    () => buildMilestones(manual, employee),
-    [manual, employee],
+    () =>
+      mergeMilestones(
+        buildMilestones(manual, employee),
+        buildAutoMilestones(employee, history),
+      ),
+    [manual, employee, history],
   );
 
   // Group by year, newest first.
   const groups = useMemo(() => {
     const map = new Map<string, Milestone[]>();
     for (const m of milestones) {
-      const year = m.date.slice(0, 4);
+      const year = String(m.date).slice(0, 4);
       map.set(year, [...(map.get(year) ?? []), m]);
     }
     return Array.from(map.entries());
@@ -252,7 +403,7 @@ export default function MyMilestonesPage() {
                   return (
                     <li
                       className="relative flex gap-4 pb-5 last:pb-0"
-                      key={milestone.id}
+                      key={String(milestone.id)}
                     >
                       {!isLast && (
                         <span
