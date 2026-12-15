@@ -214,6 +214,7 @@ const pageDirectories: Record<string, string> = {
   "my-overtime": "my_overtime",
   "my-evaluation": "my_evaluation",
   "my-reimbursement": "my_reimbursement",
+  reimbursement: "reimbursement",
   "market-research": "market_research",
   masterfile: "employee_masterfile",
   "paid-ads": "paid_ads",
@@ -263,7 +264,7 @@ const adminApiDirectories: Record<string, string> = {
   blog: "blog",
   "leave-requests": "leave_requests",
   "leave-types": "leave_requests",
-  reimbursements: "my_reimbursement",
+  // "reimbursements" is handled separately in protectedApi (HR + employee).
   "evaluation-monitoring": "evaluations",
   "leave-credits": "leave_credits",
   "portal-demos": "portal_demo",
@@ -457,6 +458,23 @@ function protectedApi(
         action,
         alsoDirectory:
           action === "view" || action === "create" ? "my_leave" : undefined,
+      };
+    }
+    // Reimbursement API: HR (reimbursement) or an employee with
+    // "My Reimbursement". Employees can only view/create, and Laravel
+    // limits them to their own requests.
+    if (area === "reimbursements" || area === "reimbursement-requests") {
+      const action = actionFor(method, path);
+      // Listing ALL requests (no email) is HR only.
+      const listsAll =
+        method === "GET" && parts.length === 3 && !search.get("email");
+      return {
+        directory: "reimbursement",
+        action,
+        alsoDirectory:
+          !listsAll && (action === "view" || action === "create")
+            ? "my_reimbursement"
+            : undefined,
       };
     }
     if (area === "coe-requests") {

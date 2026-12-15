@@ -313,6 +313,11 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "Final Pay",
             icon: Wallet,
           },
+          {
+            href: "/admin/reimbursement",
+            label: "Reimbursements",
+            icon: HandCoins,
+          },
         ],
       },
       {
@@ -515,6 +520,7 @@ export const NAV_DIRECTORY_BY_HREF: Record<string, string> = {
   "/admin/my-overtime": "my_overtime",
   "/admin/my-evaluation": "my_evaluation",
   "/admin/my-reimbursement": "my_reimbursement",
+  "/admin/reimbursement": "reimbursement",
 
   "/admin/attendance": "ojt_attendance",
   "/admin/portal-demo": "portal_demo",
