@@ -7,6 +7,9 @@
 // Input from components/ui, plus the types file from the employee page
 // (lib/reimbursement-types.ts). No DataTable / Dialog / tanstack required.
 // Same colors as the My Leave page.
+//
+// After a successful approve/reject, the EMPLOYEE is notified by email through
+// /api/admin/reimbursements/decision-notify.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -44,6 +47,9 @@ import {
  * ========================================================================== */
 
 const API_BASE = "/api/admin/reimbursements";
+
+// Next.js route that emails the employee (app/api/admin/reimbursements/decision-notify/route.ts)
+const DECISION_NOTIFY_ENDPOINT = "/api/admin/reimbursements/decision-notify";
 
 async function readJson<T = any>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
@@ -425,6 +431,29 @@ export default function ReimbursementAdminPage() {
       return next;
     });
 
+  /* ── email notification to the employee ── */
+  // Fire-and-forget: the status is already saved, so a failed email only shows
+  // a warning and never rolls back the approval/rejection. Only the ID is sent;
+  // the server reads the recipient, status and remarks from the saved record.
+  const sendDecisionEmail = async (id: string) => {
+    try {
+      const response = await adminFetch(DECISION_NOTIFY_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      await readJson(response);
+      toast.success("Employee notified by email.");
+    } catch (error) {
+      toast(
+        error instanceof Error && error.message
+          ? `Status saved, but the email to the employee failed: ${error.message}`
+          : "Status saved, but the email to the employee couldn't be sent.",
+        { icon: "⚠️" },
+      );
+    }
+  };
+
   /* ── actions ── */
   const openDecision = (item: Reimbursement, action: DecisionAction) => {
     setViewing(null);
@@ -451,6 +480,7 @@ export default function ReimbursementAdminPage() {
       );
       setAll((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
       toast.success(`${item.id} ${action}.`);
+      void sendDecisionEmail(item.id);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Couldn't update the status.",
@@ -1065,6 +1095,10 @@ export default function ReimbursementAdminPage() {
             className="w-full rounded-md border border-input bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
           />
         </label>
+        <p className="mt-2 text-xs text-slate-500">
+          The employee will get an email with this decision
+          {remarks.trim() ? " and your remarks" : ""}.
+        </p>
       </Modal>
 
       {/* Delete confirm */}

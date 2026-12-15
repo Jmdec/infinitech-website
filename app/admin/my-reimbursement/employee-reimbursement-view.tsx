@@ -7,6 +7,9 @@
 // They do not see other people's requests or any approve/reject controls.
 // Same layout + colors as the My Leave page. Form fields, validation and the
 // payload are copied from the original reimbursement-form-dialog.
+//
+// After a successful submit, HR is notified by email through
+// /api/admin/reimbursements/notify (same pattern as the leave notify route).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -46,6 +49,9 @@ import {
 
 // Change this if your Laravel route is named differently.
 const API_BASE = "/api/admin/reimbursements";
+
+// Next.js route that sends the email (app/api/admin/reimbursements/notify/route.ts)
+const NOTIFY_ENDPOINT = "/api/admin/reimbursements/notify";
 
 type SessionLike = Record<string, any>;
 
@@ -223,6 +229,8 @@ export default function EmployeeReimbursementView({
   const sessionName = String(
     pick(session, "employee.name", "name", "user.name") ?? "",
   );
+  // Sent to the notify route so it can look up the employee record.
+  const sessionEmployeeId = pick(session, "employee.id", "employee_id");
 
   const [values, setValues] = useState<ReimbursementFormValues>({
     ...EMPTY_FORM,
@@ -494,6 +502,40 @@ export default function EmployeeReimbursementView({
     void loadMine();
   }, [loadMine]);
 
+  /* ── email notification to HR ── */
+  // Fire-and-forget: the request is already saved, so a failed email only
+  // shows a warning and never blocks or rolls back the reimbursement.
+  // The server takes the name, department and email from the session; the
+  // values below are only the request details.
+  const sendNotification = async (payload: {
+    id?: string | number;
+    employee_id?: unknown;
+    employee_name: string;
+    email: string;
+    expense_date: string;
+    amount: number;
+    purpose: string;
+    proof_count: number;
+  }) => {
+    try {
+      // Plain fetch: the route reads the adminToken cookie (same as leave).
+      // The Bearer token is sent as a fallback.
+      const response = await adminFetch(NOTIFY_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      await readJson(response);
+    } catch (error) {
+      toast(
+        error instanceof Error && error.message
+          ? `Request saved, but the email notification failed: ${error.message}`
+          : "Request saved, but the email notification couldn't be sent.",
+        { icon: "⚠️" },
+      );
+    }
+  };
+
   /* ── submit (same multipart payload as the original dialog) ── */
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -539,10 +581,29 @@ export default function EmployeeReimbursementView({
 
     setSaving(true);
     try {
-      await readJson<Reimbursement>(
+      const res = await readJson<any>(
         await adminFetch(API_BASE, { method: "POST", body: formData }),
       );
+      const created = (res?.data ?? res) as Partial<Reimbursement>;
       toast.success("Reimbursement request sent for review.");
+
+      // Build the email payload NOW, before the form is reset below.
+      let purpose = "";
+      try {
+        purpose = getPurposeDisplay(created as Reimbursement);
+      } catch {
+        /* fall through to the category name */
+      }
+      void sendNotification({
+        id: created.id,
+        employee_id: sessionEmployeeId,
+        employee_name: values.employee_name.trim(),
+        email: values.email.trim(),
+        expense_date: values.expense_date,
+        amount: Number(created.amount ?? values.amount) || 0,
+        purpose: purpose || values.purpose_category,
+        proof_count: proofItems.length,
+      });
 
       proofItems.forEach((i) => URL.revokeObjectURL(i.url));
       setProofItems([]);
