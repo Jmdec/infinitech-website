@@ -373,18 +373,12 @@ const joinName = (...parts: (string | null | undefined)[]) =>
 
 /* ── Profile photo (private file, same source as employee-media) ───────── */
 
-function useEmployeeFile(
-  employeeId: number | undefined,
-  fileType: "profile-image" | "signature",
-  storagePath: string | null | undefined,
-) {
+function useMyFile(fileType: "profile-image" | "signature", enabled: boolean) {
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
     setUrl(null);
-    if (!employeeId || storagePath === null) return;
-    // Signature: only fetch when the record actually has one.
-    if (fileType === "signature" && !storagePath) return;
+    if (!enabled) return;
 
     const controller = new AbortController();
     let objectUrl: string | null = null;
@@ -392,13 +386,10 @@ function useEmployeeFile(
     (async () => {
       const token = localStorage.getItem("adminSessionActive");
       if (!token) return;
-      const res = await fetch(
-        `/api/employee-masterfile/${employeeId}/files/${fileType}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
-        },
-      );
+      const res = await fetch(`/api/admin/my-profile/files/${fileType}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
       if (!res.ok) return; // 404 = no photo uploaded
       const blob = await res.blob();
       if (controller.signal.aborted || !blob.type.startsWith("image/")) return;
@@ -410,7 +401,7 @@ function useEmployeeFile(
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [employeeId, fileType, storagePath]);
+  }, [fileType, enabled]);
 
   return url;
 }
@@ -1211,16 +1202,8 @@ export default function EmployeeProfileView() {
     return () => window.removeEventListener("keydown", onKey);
   }, [openSlip]);
 
-  const photoUrl = useEmployeeFile(
-    (employee as any)?.id,
-    "profile-image",
-    (employee as any)?.profile_image_path,
-  );
-  const signatureUrl = useEmployeeFile(
-    (employee as any)?.id,
-    "signature",
-    (employee as any)?.signature_path,
-  );
+  const photoUrl = useMyFile("profile-image", !!employee);
+  const signatureUrl = useMyFile("signature", !!employee);
 
   // Saved payslips as ready-to-render slips, newest first.
   const slips = useMemo(() => {
