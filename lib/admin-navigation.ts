@@ -149,6 +149,11 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "My Evaluation",
             icon: ClipboardCheck,
           },
+          {
+            href: "/admin/my-reimbursement",
+            label: "My Reimbursement",
+            icon: Receipt,
+          },
           // Employee side of Item Replacement (company ID / polo shirt).
           {
             href: "/admin/my-company-items",
@@ -509,6 +514,7 @@ export const NAV_DIRECTORY_BY_HREF: Record<string, string> = {
   "/admin/my-leave": "my_leave",
   "/admin/my-overtime": "my_overtime",
   "/admin/my-evaluation": "my_evaluation",
+  "/admin/my-reimbursement": "my_reimbursement",
 
   "/admin/attendance": "ojt_attendance",
   "/admin/portal-demo": "portal_demo",
