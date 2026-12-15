@@ -47,7 +47,6 @@ import {
   FilePlus2,
   FileText,
   Loader2,
-  Mail,
   MapPin,
   Phone,
   Receipt,
@@ -374,8 +373,9 @@ const joinName = (...parts: (string | null | undefined)[]) =>
 
 /* ── Profile photo (private file, same source as employee-media) ───────── */
 
-function useProfileImage(
+function useEmployeeFile(
   employeeId: number | undefined,
+  fileType: "profile-image" | "signature",
   storagePath: string | null | undefined,
 ) {
   const [url, setUrl] = useState<string | null>(null);
@@ -383,6 +383,8 @@ function useProfileImage(
   useEffect(() => {
     setUrl(null);
     if (!employeeId || storagePath === null) return;
+    // Signature: only fetch when the record actually has one.
+    if (fileType === "signature" && !storagePath) return;
 
     const controller = new AbortController();
     let objectUrl: string | null = null;
@@ -391,7 +393,7 @@ function useProfileImage(
       const token = localStorage.getItem("adminSessionActive");
       if (!token) return;
       const res = await fetch(
-        `/api/employee-masterfile/${employeeId}/files/profile-image`,
+        `/api/employee-masterfile/${employeeId}/files/${fileType}`,
         {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
@@ -408,7 +410,7 @@ function useProfileImage(
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [employeeId, storagePath]);
+  }, [employeeId, fileType, storagePath]);
 
   return url;
 }
@@ -472,40 +474,6 @@ function ProgressRing({ value, size = 64 }: { value: number; size?: number }) {
   );
 }
 
-// Barcode that is derived from the ID number, so every badge is different.
-function Barcode({ value, className }: { value: string; className?: string }) {
-  const { bars, total } = useMemo(() => {
-    const seed = (value || "0").split("").map((c) => c.charCodeAt(0));
-    const out: { x: number; w: number }[] = [];
-    let x = 0;
-    for (let i = 0; i < 52; i++) {
-      const w = 1 + ((seed[i % seed.length] * (i + 3)) % 4);
-      if (i % 2 === 0) out.push({ x, w });
-      x += w + 1;
-    }
-    return { bars: out, total: x };
-  }, [value]);
-  return (
-    <svg
-      aria-hidden="true"
-      className={className}
-      preserveAspectRatio="none"
-      viewBox={`0 0 ${total} 30`}
-    >
-      {bars.map((b, i) => (
-        <rect
-          fill="currentColor"
-          height="30"
-          key={i}
-          width={b.w}
-          x={b.x}
-          y="0"
-        />
-      ))}
-    </svg>
-  );
-}
-
 /* ── ID badge (hangs on a lanyard, tilts with the pointer, flips on click) ─ */
 
 type BadgeData = {
@@ -514,6 +482,14 @@ type BadgeData = {
   department?: string;
   idNumber: string;
   photo?: string | null;
+  signature?: string | null;
+  address?: string;
+  sss?: string;
+  philhealth?: string;
+  pagibig?: string;
+  tin?: string;
+  emergencyName?: string;
+  emergencyMobile?: string;
   initials: string;
   hired: string;
   type: string;
@@ -539,7 +515,7 @@ function BadgePhoto({
   useEffect(() => setFailed(false), [photo]);
   return (
     <div
-      className={`overflow-hidden rounded-full bg-gradient-to-br from-[#2E73CF] to-[#041E3E] ${className}`}
+      className={`overflow-hidden bg-gradient-to-br from-[#2E73CF] to-[#041E3E] ${className}`}
     >
       {photo && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -644,7 +620,7 @@ function IdBadge({ b }: { b: BadgeData }) {
           <motion.div
             aria-label="Employee ID badge. Press to flip."
             aria-pressed={flipped}
-            className="relative h-[440px] w-[264px] cursor-pointer select-none rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC4F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B2A5B]"
+            className="relative h-[480px] w-[264px] cursor-pointer select-none rounded-[28px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9CC4F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B2A5B]"
             role="button"
             style={{
               rotateX: reduce ? 0 : rotX,
@@ -670,113 +646,149 @@ function IdBadge({ b }: { b: BadgeData }) {
               className="absolute inset-0 overflow-hidden rounded-[28px] bg-white shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-black/5"
               style={FACE}
             >
-              <div className="relative h-[170px] bg-gradient-to-br from-[#0F55AB] via-[#0B2A5B] to-[#041E3E] pt-9">
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 opacity-40 [background-image:radial-gradient(rgba(255,255,255,0.18)_1px,transparent_1px)] [background-size:8px_8px]"
-                />
-               
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 top-1.5 z-20 h-2.5 w-14 -translate-x-1/2 rounded-full bg-slate-300 shadow-inner"
+              />
+
+              <div className="flex h-full flex-col items-center px-5 pb-[68px] pt-8">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   alt="Infinitech Advertising Corporation"
-                  className="relative mx-auto w-24"
+                  className="w-24"
                   src="/infinitech-logo.png"
-                  style={{ filter: "brightness(0) invert(1)", opacity: 0.92 }}
                 />
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-0 -bottom-px h-7 bg-white [clip-path:ellipse(60%_100%_at_50%_100%)]"
-                />
-              </div>
 
-              <div className="relative -mt-12 flex flex-col items-center px-5">
-                <div className="relative">
-                  <motion.span
-                    aria-hidden="true"
-                    className="absolute -inset-1.5 rounded-full bg-[conic-gradient(from_0deg,#5B9BEA,#F7C948,#a78bfa,#5B9BEA)]"
-                    animate={reduce ? undefined : { rotate: 360 }}
-                    transition={{
-                      duration: 9,
-                      repeat: Infinity,
-                      ease: "linear",
-                    }}
-                  />
-                  <BadgePhoto
-                    className="relative h-28 w-28 ring-4 ring-white"
-                    initials={b.initials}
-                    photo={b.photo}
-                  />
-                </div>
+                <BadgePhoto
+                  className="mt-3 h-[120px] w-[136px] border-2 border-black"
+                  initials={b.initials}
+                  photo={b.photo}
+                />
+
                 <h2
-                  className={`mt-3 line-clamp-2 text-center text-xl font-bold leading-tight text-[#041E3E] ${SERIF}`}
+                  className={`mt-2.5 line-clamp-2 text-center text-[15px] font-bold uppercase leading-tight text-[#041E3E] ${SERIF}`}
                 >
                   {b.name}
                 </h2>
                 {b.position && (
-                  <p className="mt-0.5 line-clamp-1 text-center text-xs font-medium text-slate-500">
+                  <p className="line-clamp-1 text-center text-[11px] font-medium text-slate-600">
                     {b.position}
                   </p>
                 )}
-                {b.department && (
-                  <span className="mt-2 rounded-full bg-[#1260B8]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#0F55AB]">
-                    {b.department}
-                  </span>
-                )}
+                <p className="mt-3 text-center font-mono text-lg font-bold tracking-[0.2em] text-[#0B2A5B]">
+                  ID NO. {b.idNumber || "—"}
+                </p>
+
+                <div className="mt-auto w-full px-5 pt-3">
+                  <div className="flex h-10 items-end justify-center">
+                    {b.signature && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        alt="Employee signature"
+                        className="max-h-10 max-w-full object-contain mix-blend-multiply"
+                        src={b.signature}
+                      />
+                    )}
+                  </div>
+                  <div className="border-t border-slate-800" />
+                  <p className="mt-1 text-center text-[9px] font-semibold text-slate-700">
+                    Employee&apos;s Signature
+                  </p>
+                </div>
               </div>
 
-              <div className="absolute inset-x-6 bottom-4 text-[#0B2A5B]">
-                <Barcode className="h-8 w-full" value={b.idNumber} />
-                <p className="mt-1 text-center font-mono text-[10px] tracking-[0.3em] text-slate-500">
-                  {b.idNumber || "—"}
-                </p>
-              </div>
-              <span
+              <div
                 aria-hidden="true"
-                className="absolute left-1/2 top-1.5 z-20 h-2.5 w-14 -translate-x-1/2 rounded-full bg-slate-900/35 shadow-inner"
+                className="absolute inset-x-0 bottom-0 h-16 bg-[#1260B8] [clip-path:polygon(0_35%,65%_100%,0_100%)]"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-16 bg-[#0B2A5B] [clip-path:polygon(25%_100%,100%_20%,100%_100%)]"
               />
               {overlays}
             </div>
 
             {/* Back */}
             <div
-              className="absolute inset-0 flex flex-col overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0F55AB] via-[#0B2A5B] to-[#041E3E] p-6 text-white shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/10"
+              className="absolute inset-0 overflow-hidden rounded-[28px] bg-white shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-black/5"
               style={{ ...FACE, transform: "rotateY(180deg)" }}
             >
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 opacity-30 [background-image:radial-gradient(rgba(255,255,255,0.18)_1px,transparent_1px)] [background-size:8px_8px]"
-              />
               <span
                 aria-hidden="true"
-                className="absolute left-1/2 top-1.5 h-2.5 w-14 -translate-x-1/2 rounded-full bg-black/40 shadow-inner"
+                className="absolute left-1/2 top-1.5 z-20 h-2.5 w-14 -translate-x-1/2 rounded-full bg-slate-300 shadow-inner"
               />
-              <p
-                className={`relative mt-5 text-center text-sm italic text-[#9CC4F5] ${SERIF}`}
-              >
-                Employee details
-              </p>
-              <dl className="relative mt-5 space-y-3.5 text-sm">
-                {[
-                  ["Date hired", b.hired],
-                  ["Type", b.type],
-                  ["Status", b.status || "—"],
-                  ["Email", b.email || "—"],
-                ].map(([k, v]) => (
-                  <div key={k}>
-                    <dt className="text-[10px] font-semibold uppercase tracking-widest text-[#9CC4F5]/80">
-                      {k}
-                    </dt>
-                    <dd className="break-words font-medium">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-              <div className="relative mt-auto text-white/90">
-                <Barcode className="h-8 w-full" value={`${b.idNumber}-back`} />
-                <p className="mt-3 text-center text-[10px] leading-4 text-white/60">
-                  Property of Infinitech Advertising Corporation. If found,
-                  please return to HR.
+
+              <div className="flex h-full flex-col px-6 pb-[68px] pt-8 text-[#041E3E]">
+                <p className="text-[10px] font-bold">Personal Details</p>
+                <p className="mt-1 text-[9px] font-semibold">
+                  Residential Address:
                 </p>
+                <p className="line-clamp-3 text-[9px] leading-[13px] text-slate-700">
+                  {b.address || "—"}
+                </p>
+
+                <dl className="mt-3 space-y-0.5 text-[9px]">
+                  {[
+                    ["SSS No.", b.sss],
+                    ["Philhealth No.", b.philhealth],
+                    ["Pag-ibig No.", b.pagibig],
+                    ["Tin No.", b.tin],
+                  ].map(([k, v]) => (
+                    <div className="flex" key={k}>
+                      <dt className="w-[74px] shrink-0 font-bold">{k}</dt>
+                      <dd className="min-w-0 break-words text-slate-700">
+                        : {v || "—"}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="mt-3 text-center">
+                  <p className="text-[9px] font-semibold">
+                    Contact Person in case of Emergency
+                  </p>
+                  <p className="mt-1.5 text-[9px] font-bold">
+                    {b.emergencyName || "—"}
+                  </p>
+                  <p className="text-[9px] font-bold tracking-wide">
+                    {b.emergencyMobile || "—"}
+                  </p>
+                </div>
+
+                <p className="mt-3 text-[8px] leading-[11px] text-slate-700">
+                  This is issued by this company form properly identification of
+                  the employee hereon. This card remains the property of the
+                  company and must be surrendered upon registration or
+                  termination of service.
+                </p>
+
+                <div className="mt-auto pt-3 text-center">
+                  <div className="h-6" />
+                  <p className="text-[10px] font-extrabold uppercase">
+                    Angelle S. Sarmiento
+                  </p>
+                  <div className="mx-auto mt-0.5 w-32 border-t border-slate-800" />
+                  <p className="text-[9px] font-semibold">
+                    Chief Executive Officer
+                  </p>
+                  <p className="mt-2 text-[9px] font-extrabold uppercase text-[#1260B8]">
+                    Infinitech Advertising Corporation
+                  </p>
+                  <p className="text-[8px] text-slate-700">
+                    Unit 311, Campos Rueda Bldg., Urban Ave., Makati City
+                  </p>
+                  <p className="text-[8px] text-slate-700">(02) 7001-6157</p>
+                </div>
               </div>
+
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-16 bg-[#1260B8] [clip-path:polygon(0_35%,65%_100%,0_100%)]"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-16 bg-[#0B2A5B] [clip-path:polygon(25%_100%,100%_20%,100%_100%)]"
+              />
               {overlays}
             </div>
           </motion.div>
@@ -1085,9 +1097,15 @@ export default function EmployeeProfileView() {
     return () => window.removeEventListener("keydown", onKey);
   }, [openSlip]);
 
-  const photoUrl = useProfileImage(
+  const photoUrl = useEmployeeFile(
     (employee as any)?.id,
+    "profile-image",
     (employee as any)?.profile_image_path,
+  );
+  const signatureUrl = useEmployeeFile(
+    (employee as any)?.id,
+    "signature",
+    (employee as any)?.signature_path,
   );
 
   // Saved payslips as ready-to-render slips, newest first.
@@ -1252,6 +1270,14 @@ export default function EmployeeProfileView() {
     department: e.department,
     idNumber: String(e.id_number ?? ""),
     photo: photoUrl,
+    signature: signatureUrl,
+    address,
+    sss: e.sss_number,
+    philhealth: e.philhealth_number,
+    pagibig: e.pagibig_number,
+    tin: e.tin_number,
+    emergencyName: e.emergency_contact_name,
+    emergencyMobile: formatMobileNumber(e.emergency_contact_mobile_number),
     initials,
     hired: formatDate(e.date_hired),
     type: typeLabel,
