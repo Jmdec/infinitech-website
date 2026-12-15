@@ -534,6 +534,108 @@ function BadgePhoto({
   );
 }
 
+function hexPoints(cx: number, cy: number, r: number) {
+  return Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * i;
+    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+}
+
+// Hexagon + circuit pattern like the printed ID. `flip` mirrors it for the right side.
+function CircuitDecor({
+  className,
+  flip = false,
+}: {
+  className: string;
+  flip?: boolean;
+}) {
+  const hexes: [number, number, number, "line" | "soft" | "solid"][] = [
+    [14, 22, 12, "line"],
+    [32, 32.4, 12, "soft"],
+    [14, 43, 12, "line"],
+    [32, 53.8, 12, "line"],
+    [14, 64, 12, "soft"],
+    [47, 12, 5, "solid"],
+    [9, 92, 6, "solid"],
+    [40, 80, 7, "line"],
+  ];
+  const lines = [
+    "M 44 53.8 L 52 62 L 52 98",
+    "M 14 76 L 14 104 L 24 114",
+  ];
+  const nodes: [number, number][] = [
+    [52, 98],
+    [24, 114],
+  ];
+  const dots: [number, number][] = [
+    [4, 8],
+    [50, 38],
+    [26, 128],
+    [44, 120],
+  ];
+
+  return (
+    <svg
+      aria-hidden="true"
+      className={`pointer-events-none ${className}`}
+      style={{ transform: flip ? "scaleX(-1)" : undefined }}
+      viewBox="0 0 56 150"
+    >
+      {hexes.map(([cx, cy, r, kind], i) => (
+        <polygon
+          fill={
+            kind === "solid"
+              ? "#1260B8"
+              : kind === "soft"
+                ? "#38A3D8"
+                : "none"
+          }
+          fillOpacity={kind === "solid" ? 0.8 : kind === "soft" ? 0.18 : 0}
+          key={i}
+          points={hexPoints(cx, cy, r)}
+          stroke="#38A3D8"
+          strokeOpacity={kind === "solid" ? 0 : 0.7}
+          strokeWidth="1.2"
+        />
+      ))}
+      {lines.map((d) => (
+        <path
+          d={d}
+          fill="none"
+          key={d}
+          stroke="#38A3D8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity="0.7"
+          strokeWidth="1"
+        />
+      ))}
+      {nodes.map(([cx, cy]) => (
+        <circle
+          cx={cx}
+          cy={cy}
+          fill="none"
+          key={`${cx}-${cy}`}
+          r="2.4"
+          stroke="#38A3D8"
+          strokeOpacity="0.8"
+          strokeWidth="1"
+        />
+      ))}
+      {dots.map(([cx, cy]) => (
+        <circle
+          cx={cx}
+          cy={cy}
+          fill="#38A3D8"
+          fillOpacity="0.7"
+          key={`d-${cx}-${cy}`}
+          r="1.6"
+        />
+      ))}
+    </svg>
+  );
+}
+
 function IdBadge({ b }: { b: BadgeData }) {
   const reduce = useReducedMotion();
   const [flipped, setFlipped] = useState(false);
@@ -572,6 +674,11 @@ function IdBadge({ b }: { b: BadgeData }) {
       toggle();
     }
   };
+
+  const nameSize = Math.max(
+    10,
+    Math.min(15, Math.floor((232 / (Math.max(b.name.length, 1) * 0.74)) * 2) / 2),
+  );
 
   const overlays = (
     <>
@@ -651,7 +758,13 @@ function IdBadge({ b }: { b: BadgeData }) {
                 className="absolute left-1/2 top-1.5 z-20 h-2.5 w-14 -translate-x-1/2 rounded-full bg-slate-300 shadow-inner"
               />
 
-              <div className="flex h-full flex-col items-center px-5 pb-[68px] pt-8">
+              <CircuitDecor className="absolute left-0 top-[84px] h-[150px] w-14" />
+              <CircuitDecor
+                flip
+                className="absolute right-0 top-[310px] h-[110px] w-10"
+              />
+
+              <div className="relative flex h-full flex-col items-center px-5 pb-[68px] pt-8">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   alt="Infinitech Advertising Corporation"
@@ -666,16 +779,17 @@ function IdBadge({ b }: { b: BadgeData }) {
                 />
 
                 <h2
-                  className={`mt-2.5 line-clamp-2 text-center text-[15px] font-bold uppercase leading-tight text-[#041E3E] ${SERIF}`}
+                  className={`mt-2.5 w-full truncate text-center font-bold uppercase leading-snug text-[#041E3E] ${SERIF}`}
+                  style={{ fontSize: nameSize }}
                 >
                   {b.name}
                 </h2>
                 {b.position && (
-                  <p className="line-clamp-1 text-center text-[11px] font-medium text-slate-600">
+                  <p className="mt-0.5 line-clamp-1 text-center text-xs font-bold text-slate-700">
                     {b.position}
                   </p>
                 )}
-                <p className="mt-3 text-center font-mono text-lg font-bold tracking-[0.2em] text-[#0B2A5B]">
+                <p className="mt-3 text-center font-mono text-base font-bold tracking-[0.14em] text-[#0B2A5B]">
                   ID NO. {b.idNumber || "—"}
                 </p>
 
