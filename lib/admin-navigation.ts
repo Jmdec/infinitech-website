@@ -278,7 +278,7 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
         ],
       },
       {
-        title: "Payroll",
+        title: "Accounting",
         items: [
           { href: "/admin/payroll", label: "Payroll", icon: Banknote },
           // {
