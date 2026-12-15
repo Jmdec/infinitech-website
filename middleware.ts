@@ -245,6 +245,7 @@ const pageDirectories: Record<string, string> = {
   quotation: "quotation",
   duesCollection: "dues_collection",
   cashVoucher: "cash_voucher",
+  chequeVoucher: "cheque_voucher",
 };
 const adminApiDirectories: Record<string, string> = {
   analytics: "system_audit_logs",
@@ -325,6 +326,9 @@ const directApiDirectories: Record<string, string> = {
   "send-tiktok-shop-email": "tiktok_shop",
   "summary-send-email": "system_audit_logs",
   cash: "cash_voucher",
+  "cash-vouchers": "cash_voucher",
+  check: "cheque_voucher",
+  "proxy-image": "cheque_voucher",
   demoRequirements: "demo_requirements",
   "demo-requirements": "demo_requirements",
 };

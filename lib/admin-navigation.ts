@@ -323,6 +323,11 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "Cash Voucher",
             icon: Banknote,
           },
+          {
+            href: "/admin/chequeVoucher",
+            label: "Cheque Voucher",
+            icon: Wallet,
+          },
         ],
       },
       {
@@ -540,6 +545,7 @@ export const NAV_DIRECTORY_BY_HREF: Record<string, string> = {
   "/admin/payroll": "payroll",
   "/admin/duesCollection": "dues_collection",
   "/admin/cashVoucher": "cash_voucher",
+  "/admin/chequeVoucher": "cheque_voucher",
   // New pages
   "/admin/evaluation-monitoring": "evaluations",
   "/admin/leave-credits": "leave_credits",
