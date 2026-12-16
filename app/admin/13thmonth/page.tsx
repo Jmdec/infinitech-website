@@ -435,6 +435,7 @@ export default function ThirteenthMonthPage() {
   //   metaEdits[employeeId] = changed start / end date / remarks
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [metaEdits, setMetaEdits] = useState<Record<number, MetaEdit>>({});
+  const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
 
   const dirtyCount = Object.keys(edits).length + Object.keys(metaEdits).length;
   const dirty = dirtyCount > 0;
@@ -539,16 +540,6 @@ export default function ThirteenthMonthPage() {
     return m;
   }, [data.meta]);
 
-  // Employees who have something in this year (payroll or manual).
-  const idsWithData = useMemo(() => {
-    const s = new Set<number>();
-
-    data.payroll.forEach((p) => s.add(Number(p.employee_id)));
-    data.manual.forEach((p) => s.add(Number(p.employee_id)));
-
-    return s;
-  }, [data.payroll, data.manual]);
-
   // Amount of one slot: typed value > saved manual > payroll > nothing.
   const valueOf = (
     id: number,
@@ -643,14 +634,13 @@ export default function ThirteenthMonthPage() {
 
     return employees
       .filter((e) => !isHidden(e))
-      .filter((e) => isActive(e) || idsWithData.has(e.id))
-      .filter(
-        (e) =>
-          !q ||
-          getPayrollName(e).toLowerCase().includes(q) ||
-          String(e.id_number ?? "")
-            .toLowerCase()
-            .includes(q),
+      .filter((e) =>
+        q
+          ? getPayrollName(e).toLowerCase().includes(q) ||
+            String(e.id_number ?? "")
+              .toLowerCase()
+              .includes(q)
+          : isActive(e),
       )
       .slice()
       .sort((a, b) => {
@@ -666,10 +656,10 @@ export default function ThirteenthMonthPage() {
           { numeric: true, sensitivity: "base" },
         );
       });
-  }, [employees, searchQuery, idsWithData]);
+  }, [employees, searchQuery]);
 
   // Everything computed per employee (recomputed on every edit).
-  const computed = rows.map((employee) => {
+  const compute = (employee: Employee) => {
     const total = totalOf(employee.id);
 
     return {
@@ -678,7 +668,42 @@ export default function ThirteenthMonthPage() {
       prorated: proratedOf(total),
       meta: metaOf(employee.id),
     };
-  });
+  };
+
+  const computed = rows.map(compute);
+
+  // Galing sa lahat ng employees para hindi mawala ang check kapag nag-search
+  const selected = employees
+    .filter((e) => checkedIds.has(e.id))
+    .sort((a, b) =>
+      String(a.id_number ?? "").localeCompare(
+        String(b.id_number ?? ""),
+        undefined,
+        { numeric: true },
+      ),
+    )
+    .map(compute);
+
+  const allChecked = rows.length > 0 && rows.every((e) => checkedIds.has(e.id));
+
+  const toggle = (id: number) =>
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+
+      return next;
+    });
+
+  const toggleAll = () =>
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+
+      rows.forEach((e) => (allChecked ? next.delete(e.id) : next.add(e.id)));
+
+      return next;
+    });
 
   const grand = computed.reduce(
     (acc, c) => ({
@@ -709,9 +734,9 @@ export default function ThirteenthMonthPage() {
   });
 
   const downloadAllStatements = () => {
-    if (computed.length === 0) return;
+    if (selected.length === 0) return;
     // small gap between files so the browser does not block the downloads
-    computed.forEach((c, i) =>
+    selected.forEach((c, i) =>
       window.setTimeout(() => downloadStatement(statementOf(c), year), i * 300),
     );
   };
@@ -800,8 +825,8 @@ export default function ThirteenthMonthPage() {
 
   // ── export (everything shown) ──
   const handleExport = (type: "xlsx" | "jpg") => {
-    if (computed.length === 0) {
-      toast.error("Nothing to export.");
+    if (selected.length === 0) {
+      toast.error("Mag-check muna ng employee na ie-export.");
 
       return;
     }
@@ -809,10 +834,10 @@ export default function ThirteenthMonthPage() {
 
     const columns = EXPORT_COLUMNS(year);
     const exportData: PayrollExportData = {
-      title: `13th Month Pay ${year} (${computed.length} employees)`,
+      title: `13th Month Pay ${year} (${selected.length} employees)`,
       fileName: `13thMonth_${year}`,
       columns,
-      rows: computed.map(({ employee, total, prorated }) => [
+      rows: selected.map(({ employee, total, prorated }) => [
         String(employee.id_number ?? ""),
         getPayrollName(employee),
         num(employee.salary),
@@ -821,9 +846,12 @@ export default function ThirteenthMonthPage() {
         prorated,
       ]),
       totals: {
-        [columns.findIndex((c) => c.label === "SUM TOTAL")]: grand.total,
+        [columns.findIndex((c) => c.label === "SUM TOTAL")]: selected.reduce(
+          (s, c) => s + c.total,
+          0,
+        ),
         [columns.findIndex((c) => c.label === "PRO RATED 13/MO")]:
-          grand.prorated,
+          selected.reduce((s, c) => s + c.prorated, 0),
       },
     };
 
@@ -1008,9 +1036,17 @@ export default function ThirteenthMonthPage() {
                   </div>
 
                   <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={allChecked}
+                        onChange={toggleAll}
+                      />
+                      Select all ({selected.length} selected)
+                    </label>
                     <Button
                       className="h-10"
-                      disabled={loading || computed.length === 0}
+                      disabled={loading || selected.length === 0}
                       type="button"
                       variant="outline"
                       onClick={() => handleExport("xlsx")}
@@ -1020,7 +1056,7 @@ export default function ThirteenthMonthPage() {
                     </Button>
                     <Button
                       className="h-10"
-                      disabled={loading || computed.length === 0}
+                      disabled={loading || selected.length === 0}
                       type="button"
                       variant="outline"
                       onClick={() => handleExport("jpg")}
@@ -1093,12 +1129,12 @@ export default function ThirteenthMonthPage() {
                       <thead className="sticky top-0 z-30">
                         <tr>
                           <th
-                            className={`${TH} sticky left-0 z-40 w-[90px] min-w-[90px] bg-green-200`}
+                            className={`${TH} sticky left-0 z-40 w-[110px] min-w-[110px] bg-green-200`}
                           >
                             EMPLOYEE ID
                           </th>
                           <th
-                            className={`${TH} sticky left-[90px] z-40 w-[230px] min-w-[230px] bg-green-200`}
+                            className={`${TH} sticky left-[110px] z-40 w-[230px] min-w-[230px] bg-green-200`}
                           >
                             EMPLOYEE NAME
                           </th>
@@ -1129,21 +1165,6 @@ export default function ThirteenthMonthPage() {
                           >
                             PRO RATED 13/MO
                           </th>
-                          <th
-                            className={`${TH} w-[150px] min-w-[150px] bg-yellow-300`}
-                          >
-                            START DATE
-                          </th>
-                          <th
-                            className={`${TH} w-[150px] min-w-[150px] bg-red-400`}
-                          >
-                            END DATE
-                          </th>
-                          <th
-                            className={`${TH} w-[200px] min-w-[200px] bg-slate-200`}
-                          >
-                            REMARKS
-                          </th>
                         </tr>
                       </thead>
 
@@ -1152,7 +1173,7 @@ export default function ThirteenthMonthPage() {
                           <tr>
                             <td
                               className="h-48 text-center text-xs text-slate-500"
-                              colSpan={3 + SLOTS.length + 5}
+                              colSpan={3 + SLOTS.length + 2}
                             >
                               <span className="inline-flex items-center gap-2">
                                 <Loader className="h-4 w-4 animate-spin" />
@@ -1164,97 +1185,63 @@ export default function ThirteenthMonthPage() {
                           <tr>
                             <td
                               className="h-48 text-center text-xs text-slate-500"
-                              colSpan={3 + SLOTS.length + 5}
+                              colSpan={3 + SLOTS.length + 2}
                             >
                               No employees match your search.
                             </td>
                           </tr>
                         ) : (
-                          computed.map(
-                            ({ employee, total, prorated, meta }) => {
-                              const id = employee.id;
+                          computed.map(({ employee, total, prorated }) => {
+                            const id = employee.id;
 
-                              return (
-                                <tr key={id} className="hover:bg-blue-50/40">
-                                  <td className="sticky left-0 z-10 whitespace-nowrap border border-slate-200 bg-slate-50 px-3 py-1.5 text-center font-mono text-xs">
+                            return (
+                              <tr key={id} className="hover:bg-blue-50/40">
+                                <td className="sticky left-0 z-10 w-[110px] min-w-[110px] whitespace-nowrap border border-slate-200 bg-slate-50 px-3 py-1.5 text-center font-mono text-xs">
+                                  <label className="flex items-center gap-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={checkedIds.has(id)}
+                                      onChange={() => toggle(id)}
+                                    />
                                     {employee.id_number}
-                                  </td>
-                                  <td className="sticky left-[90px] z-10 whitespace-nowrap border border-slate-200 bg-yellow-100 px-3 py-1.5 text-left text-xs font-medium">
-                                    {getPayrollName(employee)}
-                                    {!isActive(employee) && (
-                                      <span className="ml-1.5 text-[10px] font-normal text-slate-500">
-                                        ({String(employee.status)})
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td
-                                    className={`${TD} bg-slate-50 px-2 text-slate-500`}
-                                  >
-                                    {money(num(employee.salary))}
-                                  </td>
+                                  </label>
+                                </td>
+                                <td className="sticky left-[110px] z-10 whitespace-nowrap border border-slate-200 bg-yellow-100 px-3 py-1.5 text-left text-xs font-medium">
+                                  {getPayrollName(employee)}
+                                  {!isActive(employee) && (
+                                    <span className="ml-1.5 text-[10px] font-normal text-slate-500">
+                                      ({String(employee.status)})
+                                    </span>
+                                  )}
+                                </td>
+                                <td
+                                  className={`${TD} bg-slate-50 px-2 text-slate-500`}
+                                >
+                                  {money(num(employee.salary))}
+                                </td>
 
-                                  {SLOTS.map((s) => (
-                                    <td
-                                      key={`${s.month}-${s.cutoff}`}
-                                      className={`${TD} bg-white`}
-                                    >
-                                      {renderSlotInput(id, s.month, s.cutoff)}
-                                    </td>
-                                  ))}
+                                {SLOTS.map((s) => (
+                                  <td
+                                    key={`${s.month}-${s.cutoff}`}
+                                    className={`${TD} bg-white`}
+                                  >
+                                    {renderSlotInput(id, s.month, s.cutoff)}
+                                  </td>
+                                ))}
 
-                                  <td
-                                    className={`${TD} bg-amber-50 px-2 font-bold tabular-nums`}
-                                  >
-                                    {money(total)}
-                                  </td>
-                                  <td
-                                    className={`${TD} bg-lime-100 px-2 font-bold tabular-nums`}
-                                  >
-                                    {money(prorated)}
-                                  </td>
-                                  <td className={`${TD} bg-white`}>
-                                    <input
-                                      aria-label="Start date"
-                                      className="h-8 w-full rounded border border-transparent px-1 text-center text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
-                                      type="date"
-                                      value={meta.start_date}
-                                      onChange={(e) =>
-                                        setMeta(
-                                          id,
-                                          "start_date",
-                                          e.target.value,
-                                        )
-                                      }
-                                    />
-                                  </td>
-                                  <td className={`${TD} bg-white`}>
-                                    <input
-                                      aria-label="End date"
-                                      className="h-8 w-full rounded border border-transparent px-1 text-center text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
-                                      type="date"
-                                      value={meta.end_date}
-                                      onChange={(e) =>
-                                        setMeta(id, "end_date", e.target.value)
-                                      }
-                                    />
-                                  </td>
-                                  <td className={`${TD} bg-white`}>
-                                    <input
-                                      aria-label="Remarks"
-                                      className="h-8 w-full rounded border border-transparent px-2 text-left text-xs outline-none hover:border-slate-200 focus-visible:ring-2 focus-visible:ring-blue-600"
-                                      maxLength={255}
-                                      placeholder="—"
-                                      type="text"
-                                      value={meta.remarks}
-                                      onChange={(e) =>
-                                        setMeta(id, "remarks", e.target.value)
-                                      }
-                                    />
-                                  </td>
-                                </tr>
-                              );
-                            },
-                          )
+                                <td
+                                  className={`${TD} bg-amber-50 px-2 font-bold tabular-nums`}
+                                >
+                                  {money(total)}
+                                </td>
+                                <td
+                                  className={`${TD} bg-lime-100 px-2 font-bold tabular-nums`}
+                                >
+                                  {money(prorated)}
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
 
@@ -1297,7 +1284,14 @@ export default function ThirteenthMonthPage() {
                       </li>
                     ) : (
                       computed.map(({ employee, prorated }, i) => (
-                        <li key={employee.id}>
+                        <li key={employee.id} className="flex items-center">
+                          <input
+                            type="checkbox"
+                            className="ml-3 shrink-0"
+                            aria-label={`Select ${getPayrollName(employee)}`}
+                            checked={checkedIds.has(employee.id)}
+                            onChange={() => toggle(employee.id)}
+                          />
                           <button
                             className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
                               i === selectedIndex
@@ -1512,7 +1506,14 @@ export default function ThirteenthMonthPage() {
                       </li>
                     ) : (
                       computed.map(({ employee, prorated }, i) => (
-                        <li key={employee.id}>
+                        <li key={employee.id} className="flex items-center">
+                          <input
+                            type="checkbox"
+                            className="ml-3 shrink-0"
+                            aria-label={`Select ${getPayrollName(employee)}`}
+                            checked={checkedIds.has(employee.id)}
+                            onChange={() => toggle(employee.id)}
+                          />
                           <button
                             className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
                               i === selectedIndex
@@ -1541,13 +1542,13 @@ export default function ThirteenthMonthPage() {
                   <div className="border-t border-slate-100 p-3">
                     <Button
                       className="h-9 w-full"
-                      disabled={loading || computed.length === 0}
+                      disabled={loading || selected.length === 0}
                       type="button"
                       variant="outline"
                       onClick={downloadAllStatements}
                     >
                       <Download className="mr-2 h-4 w-4" />
-                      Download all ({computed.length})
+                      Download selected ({selected.length})
                     </Button>
                   </div>
                 </Card>
