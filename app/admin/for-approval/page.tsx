@@ -392,6 +392,10 @@ function OtReviewDialog({
     let objectUrl: string | null = null;
     let cancelled = false;
     void (async () => {
+      if (!req.proof_name) {
+        setLoading(false);
+        return;
+      }
       try {
         const res = await adminFetch(`${OT_URL}/${req.id}/proof`, {
           cache: "no-store",
@@ -416,7 +420,7 @@ function OtReviewDialog({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [req.id]);
+  }, [req.id, req.proof_name]);
 
   const decide = async (status: OtDecision) => {
     if (!canAct) {
@@ -488,7 +492,9 @@ function OtReviewDialog({
               className="max-h-[60vh] max-w-full rounded-lg object-contain"
               src={url}
             />
-          ) : null}
+          ) : (
+            <p className="text-sm text-slate-500">No proof attached.</p>
+          )}
         </div>
 
         {isFinalStage ? (

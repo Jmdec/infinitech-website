@@ -228,7 +228,12 @@ type OtRequest = {
   note: string | null;
   proof_name: string | null;
   created_at?: string | null;
-  status: "Pending review" | "Approved" | "Rejected" | "Cancelled";
+  status:
+    | "Pending review"
+    | "Pending final approval"
+    | "Approved"
+    | "Rejected"
+    | "Cancelled";
 };
 
 // ── History (what the backend returns) ──
@@ -2074,13 +2079,17 @@ export default function TimekeepingPage() {
   const otByKey = useMemo(() => {
     const map = new Map<string, OtRequest>();
     otRequests
-      .filter((r) => r.status === "Pending review" || r.status === "Approved")
+      .filter((r) =>
+        ["Pending review", "Pending final approval", "Approved"].includes(
+          r.status,
+        ),
+      )
       .forEach((r) => map.set(`${r.employee_number}|${dateOnly(r.date)}`, r));
     return map;
   }, [otRequests]);
 
-  const pendingOtCount = otRequests.filter(
-    (r) => r.status === "Pending review",
+   const pendingOtCount = otRequests.filter(
+    (r) => r.status === "Pending review" || r.status === "Pending final approval",
   ).length;
 
   // OT that counts for a day: HR's manual entry wins, else the APPROVED request.
@@ -2879,6 +2888,9 @@ export default function TimekeepingPage() {
         (totalMissingDays > 0
           ? `${totalMissingDays} day(s) still have missing punches. `
           : "") +
+        (pendingOtCount > 0
+          ? `${pendingOtCount} overtime request(s) are not fully approved yet and will NOT be counted. `
+          : "") +
         `Once submitted, ${cutoffLabel(year, month, cutoff)} ${MONTHS[month - 1]} ${year} will be locked.`,
       confirmLabel: "Submit",
       onConfirm: () => {
@@ -3244,7 +3256,7 @@ export default function TimekeepingPage() {
                   <Clock className="h-4 w-4 shrink-0" />
                   {pendingOtCount} overtime{" "}
                   {pendingOtCount === 1 ? "request is" : "requests are"} waiting
-                  for approval. Approve or reject them in the Overtime column.
+                  for approval. They are reviewed in the For Approval page.
                 </div>
               )}
 
@@ -3499,8 +3511,10 @@ export default function TimekeepingPage() {
                           const req = otByKey.get(r.key);
                           const approvedReq =
                             !ot && req?.status === "Approved" ? req : null;
-                          const pendingReq =
-                            !ot && req?.status === "Pending review"
+                                                  const pendingReq =
+                            !ot &&
+                            (req?.status === "Pending review" ||
+                              req?.status === "Pending final approval")
                               ? req
                               : null;
 
@@ -3623,19 +3637,14 @@ export default function TimekeepingPage() {
                                       </Button>
                                     )}
                                   </span>
-                                ) : pendingReq ? (
-                                  /* Filed by the employee, waiting for HR */
-                                  <Button
-                                    className="h-7 border-amber-300 px-2 text-amber-800 hover:bg-amber-50"
-                                    size="sm"
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => setReqView(pendingReq)}
-                                  >
-                                    <Clock className="mr-1 h-3.5 w-3.5" />
-                                    Review OT (
-                                    {fmtDuration(toNum(pendingReq.minutes))})
-                                  </Button>
+                                                             ) : pendingReq ? (
+                                  <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                                    {fmtDuration(toNum(pendingReq.minutes))} ·{" "}
+                                    {pendingReq.status === "Pending review"
+                                      ? "Waiting for Supervisor/Manager"
+                                      : "Waiting for final approval"}
+                                  </span>
+                              
                                 ) : (
                                   <Button
                                     className="h-7 border-cyan-300 px-2 text-cyan-800 hover:bg-cyan-50"
