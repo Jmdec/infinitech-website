@@ -2204,10 +2204,15 @@ export default function PayrollPage() {
   const perfectIsManual = (id: number): boolean =>
     inputs[`${periodKey}:${id}`]?.perfectAttendance != null;
   // Auto days = cut-off days − absent − 0.5 per half day (half day is unpaid).
+  // Auto days = cut-off days − absent − leave − 0.5 per half day
+  // (same as "Days present" in Timekeeping).
   const autoDays = (employee: Employee): number =>
     Math.max(
       0,
-      cutoffDays - autoLwopDays(employee) - 0.5 * autoHalfDays(employee),
+      cutoffDays -
+        autoLwopDays(employee) -
+        autoLeaveDays(employee) -
+        0.5 * autoHalfDays(employee),
     );
   const getInput = (employee: Employee): ResolvedInput => {
     const id = employee.id;
@@ -2270,9 +2275,12 @@ export default function PayrollPage() {
   };
 
   // Absent + 0.5 per half day, already removed from "days".
+  // Absent + leave + 0.5 per half day, already removed from "days".
   const absentForMeal = (employee: Employee): number =>
     daysAreAuto(employee)
-      ? autoLwopDays(employee) + 0.5 * autoHalfDays(employee)
+      ? autoLwopDays(employee) +
+        autoLeaveDays(employee) +
+        0.5 * autoHalfDays(employee)
       : num(getInput(employee).lwopDays);
 
   // The half-day part of the above.
@@ -2623,7 +2631,9 @@ export default function PayrollPage() {
 
     const days = num(entry.days);
     const mealAllowance = num(entry.meal_allowance);
-    const mealDays = Math.floor(days);
+    const currentMealRate = findAllowance(employee, "meal");
+    const mealDays =
+      currentMealRate > 0 ? Math.round(mealAllowance / currentMealRate) : 0;
 
     return {
       idNumber: String(employee.id_number ?? ""),
