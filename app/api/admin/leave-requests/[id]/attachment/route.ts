@@ -15,9 +15,12 @@ export async function GET(
     const response = await fetch(
       `${laravelUrl}/api/admin/leave-requests/${id}/attachment`,
       {
-        headers: serviceToken
-          ? { Authorization: `Bearer ${serviceToken}` }
-          : {},
+        headers: {
+          ...(serviceToken ? { Authorization: `Bearer ${serviceToken}` } : {}),
+          ...(_request.cookies.get("adminToken")?.value
+            ? { "X-Admin-Session": _request.cookies.get("adminToken")!.value }
+            : {}),
+        },
         cache: "no-store",
       },
     );

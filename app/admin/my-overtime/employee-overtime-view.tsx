@@ -4,8 +4,12 @@
 // Place next to page.tsx: app/admin/my-overtime/employee-overtime-view.tsx
 //
 // Employees FILE an overtime (date, duration, reason, optional proof) and TRACK
-// the status of their own requests. A new request is "Pending review" until HR
-// approves it in the Timekeeping page, which fetches it automatically.
+// the status of their own requests.
+//
+// Two-stage approval:
+//   Pending review          -> waiting for the supervisor / manager
+//   Pending final approval  -> waiting for the EA / CEO
+//   Approved                -> counted by Timekeeping / Payroll
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfMonth } from "date-fns";
@@ -34,9 +38,13 @@ const MAX_OT_MINS = 24 * 60;
 const REMEMBER_KEY = "myLeaveEmployee"; // same key as My Leave, so the pick is shared
 
 const PENDING = "Pending review";
+const PENDING_FINAL = "Pending final approval";
 const APPROVED = "Approved";
 const REJECTED = "Rejected";
 const CANCELLED = "Cancelled";
+
+const isPendingStatus = (status: string) =>
+  status === PENDING || status === PENDING_FINAL;
 
 const QUICK_PICKS = [
   { label: "30 mins", minutes: 30 },
@@ -58,6 +66,7 @@ type MyOvertime = {
   note: string | null;
   proof_name: string | null;
   status: string;
+  first_approved_by?: string | null;
   reviewed_by?: string | null;
   created_at?: string;
 };
@@ -121,12 +130,14 @@ const pick = (obj: SessionLike | null, ...paths: string[]) => {
 
 const STATUS_STYLES: Record<string, string> = {
   [PENDING]: "bg-amber-50 text-amber-800 ring-amber-600/20",
+  [PENDING_FINAL]: "bg-sky-50 text-sky-800 ring-sky-600/20",
   [APPROVED]: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
   [REJECTED]: "bg-rose-50 text-rose-800 ring-rose-600/20",
   [CANCELLED]: "bg-slate-50 text-slate-700 ring-slate-500/20",
 };
 const STATUS_DOT: Record<string, string> = {
   [PENDING]: "bg-amber-500",
+  [PENDING_FINAL]: "bg-sky-500",
   [APPROVED]: "bg-emerald-500",
   [REJECTED]: "bg-rose-500",
   [CANCELLED]: "bg-slate-400",
@@ -408,7 +419,9 @@ export default function EmployeeOvertimeView({
     const duplicate = mine.some(
       (r) =>
         dateOnly(r.date) === date &&
-        (r.status === PENDING || r.status === APPROVED),
+        (r.status === PENDING ||
+          r.status === PENDING_FINAL ||
+          r.status === APPROVED),
     );
     if (duplicate)
       return setError(
@@ -425,7 +438,9 @@ export default function EmployeeOvertimeView({
     setSaving(true);
     setError("");
     try {
-      await readJson(await adminFetch(OT_URL, { method: "POST", body }));
+      const created = await readJson<{ data: { id: number } }>(
+        await adminFetch(OT_URL, { method: "POST", body }),
+      );
 
       // Email HR. The request is already saved, so a mail failure only warns.
       try {
@@ -434,6 +449,7 @@ export default function EmployeeOvertimeView({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
+              request_id: created.data.id,
               employee_id: me.id,
               date,
               minutes: total,
@@ -503,7 +519,7 @@ export default function EmployeeOvertimeView({
         .reduce((n, r) => n + toNum(r.minutes), 0),
     [mine, monthKey],
   );
-  const pendingCount = mine.filter((r) => r.status === PENDING).length;
+  const pendingCount = mine.filter((r) => isPendingStatus(r.status)).length;
 
   return (
     <section className="mx-auto max-w-[1400px] space-y-5 p-1 sm:p-2">
@@ -760,7 +776,8 @@ export default function EmployeeOvertimeView({
                 {saving ? "Sending…" : "Send overtime"}
               </Button>
               <p className="text-center text-xs text-slate-500">
-                HR reviews it in Timekeeping. Only approved overtime is counted.
+                Your supervisor/manager reviews it first, then the final
+                approver. Only approved overtime is counted.
               </p>
             </form>
           )}
@@ -778,7 +795,7 @@ export default function EmployeeOvertimeView({
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-              <p className="text-xs text-slate-500">Waiting for review</p>
+              <p className="text-xs text-slate-500">Waiting for approval</p>
               <p className="text-lg font-bold text-amber-700">{pendingCount}</p>
             </div>
           </div>
@@ -830,12 +847,18 @@ export default function EmployeeOvertimeView({
                     </div>
                     <div className="flex flex-col items-end gap-1.5">
                       <StatusBadge status={r.status} />
-                      {r.status !== PENDING && r.reviewed_by && (
+                      {r.status === PENDING_FINAL && r.first_approved_by && (
+                        <span className="text-xs text-slate-500">
+                          Approved by {r.first_approved_by}, waiting for final
+                          approver
+                        </span>
+                      )}
+                      {!isPendingStatus(r.status) && r.reviewed_by && (
                         <span className="text-xs text-slate-500">
                           By: {r.reviewed_by}
                         </span>
                       )}
-                      {r.status === PENDING && (
+                      {isPendingStatus(r.status) && (
                         <Button
                           size="sm"
                           variant="ghost"

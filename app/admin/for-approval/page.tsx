@@ -24,7 +24,10 @@ import {
 const OT_URL = "/api/admin/overtime-requests";
 const LEAVE_URL = "/api/admin/leave-requests";
 const PENDING = "Pending review";
+const PENDING_FINAL = "Pending final approval";
 const PAGE_SIZE = 10;
+
+const isPendingOt = (s: string) => s === PENDING || s === PENDING_FINAL;
 
 // true = each approver only sees (and can act on) requests assigned to them.
 const ONLY_MY_APPROVALS = true;
@@ -60,6 +63,7 @@ type OtRequest = {
   proof_name: string | null;
   created_at?: string | null;
   status: string;
+  first_approved_by?: string | null;
   reviewed_by?: string | null;
 };
 
@@ -254,6 +258,7 @@ const stamp = (iso?: string | null) => {
 
 const OT_STATUS_STYLE: Record<string, string> = {
   "Pending review": "bg-amber-50 text-amber-800 ring-amber-600/20",
+  "Pending final approval": "bg-sky-50 text-sky-800 ring-sky-600/20",
   Approved: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
   Rejected: "bg-rose-50 text-rose-800 ring-rose-600/20",
   Cancelled: "bg-slate-50 text-slate-700 ring-slate-500/20",
@@ -374,7 +379,8 @@ function OtReviewDialog({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const pending = req.status === PENDING;
+  const pending = isPendingOt(req.status);
+  const isFinalStage = req.status === PENDING_FINAL;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -413,13 +419,17 @@ function OtReviewDialog({
   }, [req.id]);
 
   const decide = async (status: OtDecision) => {
-    if (!approver || !canAct) {
-      toast.error("Only the assigned approver can review this request.");
+    if (!canAct) {
+      toast.error(
+        isFinalStage
+          ? "Only the EA/CEO can give the final approval."
+          : "Only the assigned approver can review this request.",
+      );
       return;
     }
     setBusy(true);
     try {
-      await onDecide(status, approver.id);
+      await onDecide(status, approver?.id ?? null);
     } finally {
       setBusy(false);
     }
@@ -481,7 +491,26 @@ function OtReviewDialog({
           ) : null}
         </div>
 
-        <ApproverBlock approver={approver} canAct={canAct} />
+        {isFinalStage ? (
+          <div className="space-y-1 border-t border-slate-200 px-6 py-3">
+            <p className="text-xs font-medium text-slate-500">Stage</p>
+            <p className="text-sm font-medium text-slate-900">
+              Final approval (EA / CEO)
+              {req.first_approved_by && (
+                <span className="font-normal text-slate-500">
+                  , approved by {req.first_approved_by}
+                </span>
+              )}
+            </p>
+            {!canAct && (
+              <p className="text-xs text-rose-600">
+                Only the EA/CEO can give the final approval.
+              </p>
+            )}
+          </div>
+        ) : (
+          <ApproverBlock approver={approver} canAct={canAct} />
+        )}
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 px-6 py-4">
           <Button disabled={busy} variant="outline" onClick={onClose}>
@@ -491,7 +520,7 @@ function OtReviewDialog({
             <>
               <Button
                 className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                disabled={busy || !approver || !canAct}
+                disabled={busy || !canAct}
                 variant="outline"
                 onClick={() => void decide("Rejected")}
               >
@@ -499,11 +528,11 @@ function OtReviewDialog({
               </Button>
               <Button
                 className="bg-emerald-600 text-white hover:bg-emerald-700"
-                disabled={busy || !approver || !canAct}
+                disabled={busy || !canAct}
                 onClick={() => void decide("Approved")}
               >
                 {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Approve
+                {isFinalStage ? "Final approve" : "Approve"}
               </Button>
             </>
           )}
@@ -895,16 +924,16 @@ function RequestsSection({
                       <Badge status={r.status} />
                       <Button
                         size="sm"
-                        variant={r.status === PENDING ? "default" : "outline"}
+                        variant={isPendingOt(r.status) ? "default" : "outline"}
                         className={
-                          r.status === PENDING
+                          isPendingOt(r.status)
                             ? "bg-[#0e7490] text-white hover:bg-[#0c4a6e]"
                             : ""
                         }
                         onClick={() => onReviewOt(r)}
                       >
                         <Clock className="mr-1.5 h-3.5 w-3.5" />
-                        {r.status === PENDING ? "Review" : "View"}
+                        {isPendingOt(r.status) ? "Review" : "View"}
                       </Button>
                     </div>
                   </li>
@@ -1112,15 +1141,20 @@ export default function ForApprovalPage() {
     [approverFor, employeeByNumber, myEmployeeId, seesAll, isSuperadmin],
   );
 
-  // Active employees only + assigned to me, newest on top.
-  const otAll = useMemo(
-    () =>
-      ots
-        .filter((r) => isShown(r.employee_number) && isMine(r.employee_number))
-        .sort(
-          (a, b) => stamp(b.created_at) - stamp(a.created_at) || b.id - a.id,
-        ),
-    [ots, isShown, isMine],
+  // Who may act on an overtime request RIGHT NOW (depends on its stage).
+  //  Pending review         -> the assigned supervisor / manager
+  //  Pending final approval -> EA / CEO (an EA's own request: CEO only)
+  const canActOt = useCallback(
+    (r: OtRequest): boolean => {
+      if (me && r.employee_number === me.employee_id) return false;
+      if (isSuperadmin) return true;
+      if (r.status === PENDING_FINAL) return isMine(r.employee_number);
+      return (
+        myEmployeeId !== null &&
+        approverFor(r.employee_number)?.id === myEmployeeId
+      );
+    },
+    [me, isSuperadmin, isMine, myEmployeeId, approverFor],
   );
 
   // (No created_at on LeaveRow, so the highest id = most recently filed.)
@@ -1133,15 +1167,39 @@ export default function ForApprovalPage() {
   );
 
   const otPendingList = useMemo(
-    () => otAll.filter((r) => r.status === PENDING),
-    [otAll],
+    () =>
+      ots
+        .filter(
+          (r) =>
+            isShown(r.employee_number) &&
+            isPendingOt(r.status) &&
+            canActOt(r),
+        )
+        .sort(
+          (a, b) => stamp(b.created_at) - stamp(a.created_at) || b.id - a.id,
+        ),
+    [ots, isShown, canActOt],
   );
 
   const otApprovedList = useMemo(
     () =>
       ots
-        .filter((r) => isShown(r.employee_number) && isApprovedStatus(r.status))
+        .filter(
+          (r) =>
+            isShown(r.employee_number) &&
+            (isApprovedStatus(r.status) || r.status === PENDING_FINAL),
+        )
         .filter((r) => {
+          // Stage 1 approvals I gave (even if the EA/CEO is still deciding).
+          if (
+            myName &&
+            r.first_approved_by &&
+            norm(r.first_approved_by) === norm(myName)
+          ) {
+            return true;
+          }
+          // Waiting for the EA/CEO: only show it if I gave stage 1.
+          if (r.status === PENDING_FINAL) return false;
           if (!ONLY_MY_APPROVALS) return true;
           if (seesAll) return isMine(r.employee_number);
           // May reviewed_by: ihambing sa pangalan ko. Wala: gamitin ang hierarchy.
@@ -1169,7 +1227,7 @@ export default function ForApprovalPage() {
   const decideOt = async (status: OtDecision, approvedBy: number | null) => {
     if (!reviewing) return;
     try {
-      await readJson(
+      const res = await readJson<{ data: { status: string } }>(
         await adminFetch(`${OT_URL}/${reviewing.id}`, {
           method: "PATCH",
           headers: {
@@ -1180,7 +1238,11 @@ export default function ForApprovalPage() {
         }),
       );
       toast.success(
-        status === "Approved" ? "Overtime approved." : "Overtime rejected.",
+        status === "Rejected"
+          ? "Overtime rejected."
+          : res.data?.status === PENDING_FINAL
+            ? "Approved. Sent to the final approver (EA/CEO)."
+            : "Overtime approved.",
       );
       setReviewing(null);
       await load();
@@ -1274,12 +1336,7 @@ export default function ForApprovalPage() {
           name={nameOf(reviewing.employee_number)}
           req={reviewing}
           approver={approverFor(reviewing.employee_number)}
-          canAct={
-            (isSuperadmin ||
-              (!!me && seesAllRequests(me)) ||
-              approverFor(reviewing.employee_number)?.id === myEmployeeId) &&
-            !(me && reviewing.employee_number === me.employee_id)
-          }
+          canAct={canActOt(reviewing)}
           onClose={() => setReviewing(null)}
           onDecide={decideOt}
         />

@@ -2277,7 +2277,7 @@ export default function PayrollPage() {
 
   // The half-day part of the above.
   const halfRemovedOf = (employee: Employee): number =>
-    daysAreAuto(employee) ? 0.5 * autoHalfDays(employee) : 0;
+    0.5 * num(getInput(employee).halfDays);
   // Text under the perfect attendance checkbox.
   const perfectHint = (
     employee: Employee,

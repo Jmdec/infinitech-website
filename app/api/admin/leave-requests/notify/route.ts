@@ -126,6 +126,51 @@ export async function POST(request: NextRequest) {
     ).trim() || (sameEmployee ? employeeRecord.email : "");
 
   const hasProof = payload.has_proof === true;
+const requestId = Math.trunc(Number(payload.request_id));
+
+const MIME_EXT: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "application/pdf": "pdf",
+};
+// Laravel's download() may send a generic type, so detect it from the file bytes.
+const sniffMime = (b: Buffer) =>
+  b.subarray(0, 4).toString("hex") === "89504e47"
+    ? "image/png"
+    : b.subarray(0, 3).toString("hex") === "ffd8ff"
+      ? "image/jpeg"
+      : b.subarray(0, 4).toString() === "%PDF"
+        ? "application/pdf"
+        : "";
+
+let proof: { content: Buffer; mime: string; name: string } | null = null;
+if (hasProof && Number.isInteger(requestId) && requestId > 0) {
+  try {
+    const res = await fetch(
+      `${laravelUrl}/api/admin/leave-requests/${requestId}/attachment`,
+      {
+        headers: {
+          Accept: "*/*",
+          Authorization: `Bearer ${process.env.LARAVEL_SERVICE_TOKEN}`,
+          "X-Admin-Session": token,
+        },
+        cache: "no-store",
+      },
+    );
+    if (res.ok) {
+      const content = Buffer.from(await res.arrayBuffer());
+      const mime = sniffMime(content);
+      if (content.length <= 10 * 1024 * 1024 && MIME_EXT[mime]) {
+        proof = { content, mime, name: `leave-proof.${MIME_EXT[mime]}` };
+      }
+    } else {
+      console.error("[leave-notify] proof fetch failed", res.status);
+    }
+  } catch (e) {
+    console.error("[leave-notify] proof fetch error", e);
+  }
+}
+const proofIsImage = proof?.mime.startsWith("image/") ?? false;
 
   const {
     SMTP_HOST,
@@ -202,7 +247,13 @@ export async function POST(request: NextRequest) {
     ...(duration ? [`Duration: ${duration}`] : []),
     `Reason: ${reason}`,
     ...(hasProof
-      ? ["Proof attached: Yes, you can open it in Leave Monitoring."]
+      ? [
+          proof
+            ? proofIsImage
+              ? "Proof: see the image below."
+              : "Proof: see the attached file."
+            : "Proof attached: Yes, you can open it in Leave Monitoring.",
+        ]
       : []),
     "",
     `You can review it here: ${adminUrl}`,
@@ -225,6 +276,11 @@ export async function POST(request: NextRequest) {
               )}</div>`,
         )
         .join("")}
+      ${
+        proof && proofIsImage
+          ? `<br><img src="cid:leave-proof" alt="Leave proof" style="max-width:100%;border:1px solid #e2e8f0" />`
+          : ""
+      }
       <br>
       ${signature.html}
     </div>`;
@@ -249,7 +305,24 @@ export async function POST(request: NextRequest) {
       subject: `Leave request: ${employeeName}, ${leaveType} (${dates})`,
       text,
       html,
-      attachments: signature.attachments,
+      attachments: [
+        ...(signature.attachments ?? []),
+        ...(proof
+          ? [
+              {
+                filename: proof.name,
+                content: proof.content,
+                contentType: proof.mime,
+                ...(proofIsImage
+                  ? {
+                      cid: "leave-proof",
+                      contentDisposition: "inline" as const,
+                    }
+                  : {}),
+              },
+            ]
+          : []),
+      ],
     });
   } catch (error) {
     console.error("[leave-notify] sendMail failed:", error);

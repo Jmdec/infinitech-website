@@ -515,7 +515,7 @@ export default function EmployeeLeaveRequestView({
 
     setSaving(true);
     try {
-      await readJson(
+      const created = await readJson<{ data: { id: number } }>(
         await adminFetch("/api/admin/leave-requests", {
           method: "POST",
           body,
@@ -529,6 +529,7 @@ export default function EmployeeLeaveRequestView({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
+              request_id: created.data.id,
               leave_type: typeLabel,
               start_date: form.start_date,
               end_date: form.end_date,

@@ -102,6 +102,7 @@ export async function POST(request: NextRequest) {
   const minutes = Math.trunc(Number(payload.minutes));
   const note = clean(payload.note, 500);
   const hasProof = payload.has_proof === true;
+  const requestId = Math.trunc(Number(payload.request_id));
 
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
@@ -188,13 +189,78 @@ export async function POST(request: NextRequest) {
     name: employeeName,
   });
 
+  // Load the proof file from Laravel so it can be shown inside the email.
+  const MIME_EXT: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "application/pdf": "pdf",
+  };
+  let proof: { content: Buffer; mime: string; name: string } | null = null;
+  if (hasProof && Number.isInteger(requestId) && requestId > 0) {
+    try {
+      const res = await fetch(
+        `${laravelUrl}/api/admin/overtime-requests/${requestId}/proof`,
+        {
+          headers: {
+            Accept: "*/*",
+            Authorization: `Bearer ${process.env.LARAVEL_SERVICE_TOKEN}`,
+            "X-Admin-Session": token,
+          },
+          cache: "no-store",
+        },
+      );
+      if (res.ok) {
+        const content = Buffer.from(await res.arrayBuffer());
+        const headerMime = (res.headers.get("content-type") || "")
+          .split(";")[0]
+          .trim();
+        const sniffed =
+          content.subarray(0, 4).toString("hex") === "89504e47"
+            ? "image/png"
+            : content.subarray(0, 3).toString("hex") === "ffd8ff"
+              ? "image/jpeg"
+              : content.subarray(0, 4).toString() === "%PDF"
+                ? "application/pdf"
+                : content.subarray(8, 12).toString() === "WEBP"
+                  ? "image/webp"
+                  : "";
+        const mime = MIME_EXT[headerMime] ? headerMime : sniffed;
+        if (content.length <= 5 * 1024 * 1024 && MIME_EXT[mime]) {
+          proof = { content, mime, name: `overtime-proof.${MIME_EXT[mime]}` };
+        } else {
+          console.error(
+            "[overtime-notify] proof skipped: size/type",
+            content.length,
+            headerMime,
+          );
+        }
+      } else {
+        console.error("[overtime-notify] proof fetch failed", res.status);
+      }
+    } catch (e) {
+      console.error("[overtime-notify] proof fetch error", e);
+      proof = null; // the email still goes out without the proof
+    }
+  }
+  const proofIsImage = proof?.mime.startsWith("image/") ?? false;
+
   const rows: [string, string][] = [
     ["Employee", who],
     ["Department", department || "—"],
     ["Overtime date", prettyDate],
     ["Duration", duration],
     ["Reason / task", note || "—"],
-    ["Proof attached", hasProof ? "Yes, view it in Timekeeping" : "No"],
+    [
+      "Proof attached",
+      hasProof
+        ? proof
+          ? proofIsImage
+            ? "Yes, shown below"
+            : "Yes, see the attached file"
+          : "Yes, view it in Timekeeping"
+        : "No",
+    ],
   ];
 
   const html = `
@@ -212,6 +278,12 @@ export async function POST(request: NextRequest) {
           )
           .join("")}
       </table>
+      ${
+        proof && proofIsImage
+          ? `<p style="margin:16px 0 6px"><b>Proof</b></p>
+      <img src="cid:overtime-proof" alt="Overtime proof" style="max-width:100%;border:1px solid #e2e8f0;border-radius:6px" />`
+          : ""
+      }
       <p style="margin:16px 0 0;font-size:13px;color:#475569">
         To approve it, open Timekeeping, upload the biometric file of that period, then use Approve or Reject in the Overtime column.
       </p>
@@ -250,7 +322,21 @@ export async function POST(request: NextRequest) {
       subject: `Overtime request: ${employeeName}, ${prettyDate} (${duration})`,
       text,
       html,
-      attachments: signature.attachments,
+      attachments: [
+        ...(signature.attachments ?? []),
+        ...(proof
+          ? [
+              {
+                filename: proof.name,
+                content: proof.content,
+                contentType: proof.mime,
+                ...(proofIsImage
+                  ? { cid: "overtime-proof", contentDisposition: "inline" as const }
+                  : {}),
+              },
+            ]
+          : []),
+      ],
     });
   } catch {
     return NextResponse.json(
