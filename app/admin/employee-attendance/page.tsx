@@ -107,6 +107,7 @@ export default function AdminEmployeeAttendancePage() {
   const [employeeId, setEmployeeId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<AttendanceRecord | null>(null);
+  const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [form, setForm] = useState({
     time_in: "",
     time_out: "",
@@ -189,15 +190,11 @@ export default function AdminEmployeeAttendancePage() {
     }
   };
 
-  const deleteRecord = async (record: AttendanceRecord) => {
-    if (
-      !window.confirm(
-        `Delete ${record.full_name}'s record on ${fmtDate(record.work_date)}?`,
-      )
-    )
-      return;
+  const confirmDelete = async () => {
+    if (!deleting) return;
     try {
-      await adminApi(`records/${record.id}`, "DELETE");
+      await adminApi(`records/${deleting.id}`, "DELETE");
+      setDeleting(null);
       load();
     } catch (error) {
       showError(error);
@@ -467,7 +464,7 @@ export default function AdminEmployeeAttendancePage() {
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => deleteRecord(record)}
+                            onClick={() => setDeleting(record)}
                             aria-label="Delete"
                           >
                             <Trash2 className="h-4 w-4 text-red-600" />
@@ -571,6 +568,37 @@ export default function AdminEmployeeAttendancePage() {
               <Button type="submit">Save changes</Button>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleting !== null}
+        onOpenChange={(open) => !open && setDeleting(null)}
+      >
+        <DialogContent className="w-[calc(100%-1.5rem)] max-w-md p-4 sm:p-6">
+          <DialogHeader>
+            <DialogTitle>Delete attendance record?</DialogTitle>
+            <DialogDescription>
+              {deleting &&
+                `${deleting.full_name}'s record on ${fmtDate(deleting.work_date)} will be permanently deleted.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setDeleting(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              className="w-full sm:w-auto"
+              onClick={confirmDelete}
+            >
+              Delete
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

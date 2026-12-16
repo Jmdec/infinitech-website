@@ -27,6 +27,7 @@ type View =
   | { name: "list" }
   | { name: "consent"; employee: Employee }
   | { name: "camera"; employee: Employee }
+  | { name: "remove"; employee: Employee }
   | { name: "saving" };
 
 export default function EmployeesDialog({
@@ -67,14 +68,13 @@ export default function EmployeesDialog({
   };
 
   const removeFace = async (employee: Employee) => {
-    if (!window.confirm(`Delete ${employee.full_name}'s face data?`))
-      return;
     try {
       await adminApi(`employees/${employee.id}/faces`, "DELETE");
       onChanged();
     } catch (error) {
       showError(error);
     }
+    setView({ name: "list" });
   };
 
   const shown = employees.filter((e) =>
@@ -153,7 +153,7 @@ export default function EmployeesDialog({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => removeFace(employee)}
+                      onClick={() => setView({ name: "remove", employee })}
                       aria-label="Remove face data"
                     >
                       <Trash2 className="h-4 w-4 text-red-600" />
@@ -186,6 +186,31 @@ export default function EmployeesDialog({
                 }
               >
                 I consent, start scan
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {view.name === "remove" && (
+          <div className="space-y-4">
+            <p className="text-sm">
+              Delete the face data of <strong>{view.employee.full_name}</strong>?
+              They will need to register again to use face attendance.
+            </p>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => setView({ name: "list" })}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                className="w-full sm:w-auto"
+                onClick={() => removeFace(view.employee)}
+              >
+                Delete
               </Button>
             </div>
           </div>
