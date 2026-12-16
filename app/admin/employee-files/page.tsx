@@ -209,14 +209,30 @@ export default function EmployeeFilesPage() {
 
   const addFiles = (list: FileList | null) => {
     if (!list?.length) return;
-    const items: QueueItem[] = Array.from(list).map((f) => ({
-      key: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2)}`,
-      file: f,
-      name: f.name.replace(/\.[^.]+$/, ""),
-      state: "pending",
-      progress: 0,
-    }));
-    setQueue((q) => [...q, ...items]);
+    const sig = (f: File) => `${f.name}|${f.size}|${f.lastModified}`;
+
+    setQueue((q) => {
+      const seen = new Set(q.map((i) => sig(i.file)));
+      const items: QueueItem[] = [];
+      let skipped = 0;
+      for (const f of Array.from(list)) {
+        if (seen.has(sig(f))) {
+          skipped++;
+          continue;
+        }
+        seen.add(sig(f));
+        items.push({
+          key: `${sig(f)}-${Math.random().toString(36).slice(2)}`,
+          file: f,
+          name: f.name.replace(/\.[^.]+$/, ""),
+          state: "pending",
+          progress: 0,
+        });
+      }
+      if (skipped) toast.error(`${skipped} duplicate file(s) skipped.`);
+      return [...q, ...items];
+    });
+
     if (fileInputRef.current) fileInputRef.current.value = ""; // allow re-picking the same file
   };
 

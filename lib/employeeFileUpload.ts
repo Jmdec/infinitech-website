@@ -46,6 +46,7 @@ export async function uploadEmployeeFile(
   const { id, key } = uploadIdFor(file, meta.employeeId);
   const total = Math.ceil(file.size / CHUNK_SIZE);
   const done = new Set<number>();
+  let result: EmployeeFileRecord | null = null;
 
   try {
     const res = await fetch(`${BASE}/status?upload_id=${id}`, {
@@ -53,13 +54,20 @@ export async function uploadEmployeeFile(
       cache: "no-store",
       signal: opts.signal,
     });
-    if (res.ok)
-      ((await res.json()).received as number[]).forEach((i) => done.add(i));
+    if (res.ok) {
+      const s = await res.json();
+      if (s.complete && s.data) {
+        // Already saved on the server: nothing to send.
+        localStorage.removeItem(key);
+        opts.onProgress?.(100);
+        return s.data as EmployeeFileRecord;
+      }
+      (s.received as number[]).forEach((i) => done.add(i));
+    }
   } catch {
     /* start fresh */
   }
 
-  let result: EmployeeFileRecord | null = null;
   const report = () => opts.onProgress?.(Math.round((done.size / total) * 100));
   report();
 
@@ -122,8 +130,26 @@ export async function uploadEmployeeFile(
     }),
   );
 
-  // Resumed upload where every chunk already existed: re-send the last one to trigger assembly.
-  if (!result) await sendChunk(total - 1);
+  // All chunks are sent. Another request may still be assembling the file,
+  // or a resumed upload may need the last chunk re-sent to trigger assembly.
+  for (let n = 0; !result && n < 150; n++) {
+    if (n === 3) await sendChunk(total - 1).catch(() => {});
+    if (result) break;
+    await sleep(2000);
+    try {
+      const res = await fetch(`${BASE}/status?upload_id=${id}`, {
+        headers: authHeaders(),
+        cache: "no-store",
+        signal: opts.signal,
+      });
+      if (res.ok) {
+        const s = await res.json();
+        if (s.complete && s.data) result = s.data as EmployeeFileRecord;
+      }
+    } catch (e: any) {
+      if (e?.name === "AbortError") throw e;
+    }
+  }
   if (!result)
     throw new Error("Upload finished but the server did not confirm it.");
 
