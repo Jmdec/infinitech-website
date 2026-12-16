@@ -44,7 +44,7 @@ export default function EmployeesDialog({
   const showError = (error: unknown) =>
     toast({
       title: "Error",
-      description: error instanceof Error ? error.message : "May error",
+      description: error instanceof Error ? error.message : "Something went wrong",
       variant: "destructive",
     });
 
@@ -100,7 +100,7 @@ export default function EmployeesDialog({
           Face Registration
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>Face Registration</DialogTitle>
           <DialogDescription>Employees from the masterfile</DialogDescription>
@@ -125,7 +125,7 @@ export default function EmployeesDialog({
             {shown.map((employee) => (
               <div
                 key={employee.id}
-                className="flex items-center justify-between gap-3 rounded-lg border p-3"
+                className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
                   <p className="truncate font-medium">{employee.full_name}</p>
@@ -139,10 +139,11 @@ export default function EmployeesDialog({
                     </Badge>
                   )}
                 </div>
-                <div className="flex shrink-0 gap-2">
+                <div className="flex w-full shrink-0 gap-2 sm:w-auto">
                   <Button
                     variant="outline"
                     size="sm"
+                    className="flex-1 sm:flex-none"
                     onClick={() => setView({ name: "consent", employee })}
                   >
                     <ScanFace className="mr-1 h-4 w-4" />
@@ -170,14 +171,16 @@ export default function EmployeesDialog({
               Does <strong>{view.employee.full_name}</strong> consent to
               having their face data saved for attendance?
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button
                 variant="outline"
+                className="w-full sm:w-auto"
                 onClick={() => setView({ name: "list" })}
               >
                 Cancel
               </Button>
               <Button
+                className="w-full sm:w-auto"
                 onClick={() =>
                   setView({ name: "camera", employee: view.employee })
                 }
@@ -194,7 +197,11 @@ export default function EmployeesDialog({
               samples={3}
               onComplete={(samples) => save(view.employee, samples)}
             />
-            <Button variant="outline" onClick={() => setView({ name: "list" })}>
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setView({ name: "list" })}
+            >
               Cancel
             </Button>
           </div>

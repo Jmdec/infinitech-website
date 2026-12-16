@@ -41,19 +41,19 @@ export default function SettingsDialog() {
       setLng(String(settings.office_lng));
       setRadius(String(settings.radius_meters));
     } catch {
-      setNote("Hindi ma-load ang settings.");
+      setNote("Could not load settings.");
     }
   };
 
   const locate = () => {
-    setNote("Kinukuha ang location...");
+    setNote("Getting your location...");
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         setLat(coords.latitude.toFixed(7));
         setLng(coords.longitude.toFixed(7));
         setNote(`Accuracy: ±${Math.round(coords.accuracy)} m`);
       },
-      () => setNote("Hindi makuha ang location."),
+      () => setNote("Could not get your location."),
       { enableHighAccuracy: true, timeout: 15000 },
     );
   };
@@ -69,7 +69,7 @@ export default function SettingsDialog() {
       toast({ title: "Saved", description: "Office location updated" });
       setOpen(false);
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "Hindi na-save.");
+      setNote(error instanceof Error ? error.message : "Could not save.");
     }
   };
 
@@ -90,15 +90,20 @@ export default function SettingsDialog() {
           Office Location
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-md overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>Office Location</DialogTitle>
           <DialogDescription>
-            Dito lang puwedeng mag time in at time out
+            Employees can only time in and out within this area
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-3">
-          <Button type="button" variant="outline" onClick={locate}>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={locate}
+          >
             Use my current location
           </Button>
           {note && <p className="text-xs text-muted-foreground">{note}</p>}
@@ -114,14 +119,18 @@ export default function SettingsDialog() {
               <Input
                 id={id}
                 type="number"
+                inputMode="decimal"
                 step="any"
                 required
+                className="text-base sm:text-sm"
                 value={value}
                 onChange={(e) => set(e.target.value)}
               />
             </div>
           ))}
-          <Button type="submit">Save</Button>
+          <Button type="submit" className="w-full sm:w-auto">
+            Save
+          </Button>
         </form>
       </DialogContent>
     </Dialog>
