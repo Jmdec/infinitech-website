@@ -1144,17 +1144,29 @@ export default function ForApprovalPage() {
   // Who may act on an overtime request RIGHT NOW (depends on its stage).
   //  Pending review         -> the assigned supervisor / manager
   //  Pending final approval -> EA / CEO (an EA's own request: CEO only)
+  // Pending review         -> assigned first approver lang
+  // Pending final approval -> EA / CEO / superadmin (request ng EA: CEO / superadmin)
   const canActOt = useCallback(
     (r: OtRequest): boolean => {
       if (me && r.employee_number === me.employee_id) return false;
-      if (isSuperadmin) return true;
-      if (r.status === PENDING_FINAL) return isMine(r.employee_number);
+
+      if (r.status === PENDING_FINAL) {
+        if (isSuperadmin) return true;
+        if (!me) return false;
+
+        const requester = employeeByNumber.get(r.employee_number);
+        if (requester && isCeoEA(requester)) return isCeo(me);
+
+        return isCeoEA(me) || isCeo(me);
+      }
+
       return (
+        r.status === PENDING &&
         myEmployeeId !== null &&
         approverFor(r.employee_number)?.id === myEmployeeId
       );
     },
-    [me, isSuperadmin, isMine, myEmployeeId, approverFor],
+    [me, isSuperadmin, employeeByNumber, myEmployeeId, approverFor],
   );
 
   // (No created_at on LeaveRow, so the highest id = most recently filed.)
@@ -1171,9 +1183,7 @@ export default function ForApprovalPage() {
       ots
         .filter(
           (r) =>
-            isShown(r.employee_number) &&
-            isPendingOt(r.status) &&
-            canActOt(r),
+            isShown(r.employee_number) && isPendingOt(r.status) && canActOt(r),
         )
         .sort(
           (a, b) => stamp(b.created_at) - stamp(a.created_at) || b.id - a.id,
