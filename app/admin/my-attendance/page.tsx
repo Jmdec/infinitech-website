@@ -32,14 +32,29 @@ type Step =
   | { name: "success"; record: AttendanceRecord }
   | { name: "error"; message: string };
 
+// Waits up to 15 s for a good GPS fix (50 m or better), then uses the best one found.
 const getPosition = () =>
-  new Promise<GeolocationPosition>((resolve, reject) =>
-    navigator.geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: false,
-      timeout: 15000,
-      maximumAge: 0,
-    }),
-  );
+  new Promise<GeolocationPosition>((resolve, reject) => {
+    let best: GeolocationPosition | null = null;
+    const finish = () => {
+      navigator.geolocation.clearWatch(id);
+      clearTimeout(timer);
+      best ? resolve(best) : reject(new Error("No location"));
+    };
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos;
+        if (pos.coords.accuracy <= 50) finish();
+      },
+      (err) => {
+        navigator.geolocation.clearWatch(id);
+        clearTimeout(timer);
+        reject(err);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+    const timer = setTimeout(finish, 15000);
+  });
 
 async function post<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, {
