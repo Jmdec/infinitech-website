@@ -5,6 +5,7 @@ import {
   BarChart3,
   Boxes,
   Building2,
+  CalendarCheck,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -143,6 +144,11 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "My Overtime",
             icon: Hourglass,
           },
+          {
+            href: "/admin/my-attendance",
+            label: "My Attendance",
+            icon: CalendarCheck,
+          },
           { href: "/admin/my-coe", label: "My COE", icon: FileText },
           {
             href: "/admin/my-evaluation",
@@ -240,6 +246,11 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "Attendance Monitoring",
             icon: Clock,
             anyOf: ["tardiness", "leave_requests"],
+          },
+          {
+            href: "/admin/employee-attendance",
+            label: "Employee Attendance",
+            icon: CalendarCheck,
           },
           // REMOVED: "/admin/leave-request" (Leave Monitoring). It is now a
           // tab inside Attendance Monitoring.
@@ -506,6 +517,9 @@ export const NAV_DIRECTORY_BY_HREF: Record<string, string> = {
   // NEW: the combined page keeps using the existing "tardiness" permission,
   // so current users' access does not break.
   "/admin/attendance-monitoring": "tardiness",
+  "/admin/employee-attendance": "employee_attendance",
+  "/admin/my-attendance": "my_attendance",
+
   "/admin/timekeeping": "timekeeping",
   "/admin/website-directory": "website_directory",
   "/admin/inquiries": "inquiries",

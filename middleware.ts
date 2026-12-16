@@ -246,6 +246,9 @@ const pageDirectories: Record<string, string> = {
   duesCollection: "dues_collection",
   cashVoucher: "cash_voucher",
   chequeVoucher: "cheque_voucher",
+  "employee-attendance": "employee_attendance",
+  "my-attendance": "my_attendance",
+
 };
 const adminApiDirectories: Record<string, string> = {
   analytics: "system_audit_logs",
@@ -285,6 +288,7 @@ const adminApiDirectories: Record<string, string> = {
   invoices: "invoice",
   quotations: "quotation",
   "dues-collections": "dues_collection",
+  "employee-attendance": "employee_attendance",
   // "task-management" is handled separately in protectedApi (position-based).
   // "roadmap" is handled separately in protectedApi (superadmin only).
   // "calendar-events" is handled separately in protectedApi (superadmin only).
@@ -355,6 +359,25 @@ function protectedApi(
       (parts.length === 3 &&
         ["lookup", "history", "total"].includes(parts[2]) &&
         method === "GET"))
+  ) {
+    return null;
+  }
+
+  if (
+    parts[1] === "employee-attendance" &&
+    ((parts.length === 2 && ["POST", "PUT"].includes(method)) ||
+      (parts.length === 3 &&
+        ["lookup", "history", "total"].includes(parts[2]) &&
+        method === "GET"))
+  ) {
+    return null;
+  }
+
+  if (
+    parts[1] === "attendance" &&
+    parts.length === 3 &&
+    ["scan", "punch"].includes(parts[2]) &&
+    method === "POST"
   ) {
     return null;
   }
@@ -805,6 +828,8 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  // The ONLY case that means "you are logged out".
+  console.log("[mw]", pathname, policy.directory, auth.status);
   // The ONLY case that means "you are logged out".
   if (auth.status === 401) {
     return isApi
