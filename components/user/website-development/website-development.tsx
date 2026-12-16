@@ -1,27 +1,10 @@
 "use client";
 import { useState } from "react";
-import { useDisclosure } from "@heroui/react";
-import { MdOutlineSpeed } from "react-icons/md";
-import {
-  FaMobileAlt,
-  FaEye,
-  FaSlidersH,
-  FaExternalLinkAlt,
-} from "react-icons/fa";
-import RequestWebsiteAuditModal from "@/components/RequestWebsiteAuditModal";
+import { FaExternalLinkAlt } from "react-icons/fa";
 
 /* ============================================================================
  * TYPES
  * ========================================================================== */
-interface IconProps {
-  className?: string;
-  style?: React.CSSProperties;
-}
-interface ProblemItem {
-  icon: React.ComponentType<IconProps>;
-  label: string;
-}
-
 interface ExampleSite {
   name: string;
   url: string;
@@ -37,24 +20,6 @@ interface Tier {
   purpose: string; // "Business purpose" paragraph
   examples: ExampleSite[];
 }
-
-/* ============================================================================
- * DATA — Website Development
- * ========================================================================== */
-const services = [
-  {
-    title: "WEBSITE Solutions",
-    subtitle: "Why is your website losing\nyour money instead of making it?",
-    image: "web-dev.svg",
-    ctas: ["websiteAudit"] as const,
-    problems: [
-      { icon: MdOutlineSpeed, label: "Slow Loading Speed" },
-      { icon: FaMobileAlt, label: "Poor Mobile Responsiveness" },
-      { icon: FaEye, label: "Low Search Visibility" },
-      { icon: FaSlidersH, label: "Outdated, Confusing Design" },
-    ] as ProblemItem[],
-  },
-];
 
 /* ============================================================================
  * DATA — Website tiers + example sites
@@ -154,6 +119,16 @@ const websiteTiers: Tier[] = [
       "Generate qualified leads, improve Google visibility, manage customer information efficiently, and strengthen brand credibility.",
     examples: [
       {
+        name: "Quanta Paper Corporation",
+        url: "https://www.quantapapercorporation.com/",
+        image: "/websites/quantapaper.png",
+      },
+      {
+        name: "Hero Serviced Office",
+        url: "https://www.heroph.net/",
+        image: "/websites/heroph.png",
+      },
+      {
         name: "DMCI Real Estate Portal",
         url: "https://dmci-agent-website.vercel.app/",
         image: "/websites/dmci.png",
@@ -206,6 +181,11 @@ const websiteTiers: Tier[] = [
       "Create a complete digital sales ecosystem that automates sales, customer management, reporting, and online transactions.",
     examples: [
       {
+        name: "Q-Store",
+        url: "https://qstore.tissuemarket.com/",
+        image: "/websites/qstore.png",
+      },
+      {
         name: "Yamaaraw E-Commerce",
         url: "https://yamaaraw-ecom-shopph.vercel.app/",
         image: "/websites/yamaaraw.png",
@@ -228,75 +208,6 @@ const websiteTiers: Tier[] = [
     ],
   },
 ];
-
-/* ============================================================================
- * CONFIG — CTA button referenced by services[].ctas above.
- * ========================================================================== */
-type ServiceCtaKey = "websiteAudit";
-
-interface ServiceCtaConfigEntry {
-  label: string;
-  kind: "primary" | "secondary";
-}
-
-const serviceCtaConfig: Record<ServiceCtaKey, ServiceCtaConfigEntry> = {
-  websiteAudit: {
-    label: "Get a Free Website Audit",
-    kind: "secondary",
-  },
-};
-
-function ServiceCtaButtons({
-  ctas,
-  onWebsiteAudit,
-  className = "mt-6 flex flex-wrap gap-3",
-}: {
-  ctas: readonly ServiceCtaKey[] | undefined;
-  onWebsiteAudit: () => void;
-  className?: string;
-}) {
-  if (!ctas || ctas.length === 0) return null;
-
-  return (
-    <div className={className}>
-      {ctas.map((ctaKey) => {
-        const cta = serviceCtaConfig[ctaKey];
-        return (
-          <button
-            key={ctaKey}
-            onClick={onWebsiteAudit}
-            className="flex items-center gap-2 rounded-full bg-[#0d1b3e] border-2 border-[#f5a623] px-5 py-2.5 text-sm font-bold text-[#f5a623] transition-all duration-300 hover:bg-[#f5a623] hover:text-[#0d1b3e] hover:shadow-lg"
-          >
-            {cta.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/* ============================================================================
- * COMPONENT — Problem list
- * ========================================================================== */
-function ServiceProblemList({ problems }: { problems?: ProblemItem[] }) {
-  if (!problems || problems.length === 0) return null;
-
-  return (
-    <div className="mt-5">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
-        {problems.map((problem) => (
-          <div
-            key={problem.label}
-            className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-gray-700 ring-1 ring-red-100"
-          >
-            <problem.icon className="h-4 w-4 text-red-500 shrink-0" />
-            <span>{problem.label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /* ============================================================================
  * COMPONENT — Tier info panel (Best For / Business Purpose)
@@ -426,71 +337,11 @@ function WebsiteTiersSection() {
  * MAIN COMPONENT
  * ========================================================================== */
 export default function WebsiteDevelopment() {
-  const {
-    isOpen: auditOpen,
-    onOpen: openAudit,
-    onOpenChange: onAuditOpenChange,
-  } = useDisclosure();
-
   return (
     <div className="w-full bg-white flex flex-col justify-center items-center">
-      <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-12 bg-white">
-        <div className="flex flex-col justify-center items-center">
-          <div className="w-full xl:py-8">
-            <div className="flex flex-col justify-center items-center">
-              {services.map((service, serviceIndex) => (
-                <div
-                  key={`${service.title}-${serviceIndex}`}
-                  className="w-full"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 items-center gap-8 mb-8">
-                    <div
-                      className={
-                        serviceIndex % 2 === 0 ? "md:order-2" : "md:order-1"
-                      }
-                    >
-                      <img
-                        className="w-full h-[28rem] object-contain"
-                        alt={service.title}
-                        src={`/images/services/${service.image}`}
-                      />
-                    </div>
-
-                    <div
-                      className={
-                        serviceIndex % 2 === 0 ? "md:order-1" : "md:order-2"
-                      }
-                    >
-                      <div className="max-w-lg">
-                        <span className="text-xl text-accent font-bold">
-                          {service.title}
-                        </span>
-                        <h1 className="text-3xl text-primary font-bold mt-2 font-['Poetsen_One'] whitespace-pre-line">
-                          {service.subtitle}
-                        </h1>
-
-                        <ServiceProblemList problems={service.problems} />
-
-                        <ServiceCtaButtons
-                          ctas={service.ctas}
-                          onWebsiteAudit={openAudit}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              <WebsiteTiersSection />
-            </div>
-          </div>
-        </div>
+      <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 mb-12 bg-white">
+        <WebsiteTiersSection />
       </section>
-
-      <RequestWebsiteAuditModal
-        isOpen={auditOpen}
-        onOpenChange={onAuditOpenChange}
-      />
     </div>
   );
 }

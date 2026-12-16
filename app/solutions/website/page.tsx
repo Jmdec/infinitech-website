@@ -1,14 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useDisclosure } from "@heroui/react";
-import { MdOutlineSpeed } from "react-icons/md";
-import {
-  FaMobileAlt,
-  FaEye,
-  FaSlidersH,
-  FaExternalLinkAlt,
-  FaPlus,
-} from "react-icons/fa";
+import { FaExternalLinkAlt, FaPlus } from "react-icons/fa";
 import { GoCheck } from "react-icons/go";
 import RequestWebsiteAuditModal from "@/components/RequestWebsiteAuditModal";
 
@@ -34,14 +27,6 @@ const STORAGE = "7GB";
 /* ============================================================================
  * TYPES
  * ========================================================================== */
-interface IconProps {
-  className?: string;
-  style?: React.CSSProperties;
-}
-interface ProblemItem {
-  icon: React.ComponentType<IconProps>;
-  label: string;
-}
 interface ExampleSite {
   name: string;
   url: string;
@@ -63,24 +48,6 @@ interface PricingPackage {
   extendsFrom?: string;
   features: string[];
 }
-
-/* ============================================================================
- * DATA — Website Development
- * ========================================================================== */
-const services = [
-  {
-    title: "WEBSITE Solutions",
-    subtitle: "Why is your website losing\nyour money instead of making it?",
-    image: "web-dev.svg",
-    ctas: ["websiteAudit"] as const,
-    problems: [
-      { icon: MdOutlineSpeed, label: "Slow Loading Speed" },
-      { icon: FaMobileAlt, label: "Poor Mobile Responsiveness" },
-      { icon: FaEye, label: "Low Search Visibility" },
-      { icon: FaSlidersH, label: "Outdated, Confusing Design" },
-    ] as ProblemItem[],
-  },
-];
 
 /* ============================================================================
  * DATA — Website tiers + example sites
@@ -175,9 +142,14 @@ const websiteTiers: Tier[] = [
       "Generate qualified leads, improve Google visibility, manage customer information efficiently, and strengthen brand credibility.",
     examples: [
       {
-        name: "Quanta",
-        url: "https://staging-quanta.vercel.app/",
-        image: "/websites/quanta.png",
+        name: "Quanta Paper Corporation",
+        url: "https://www.quantapapercorporation.com/",
+        image: "/websites/quantapaper.png",
+      },
+      {
+        name: "Hero Serviced Office",
+        url: "https://www.heroph.net/",
+        image: "/websites/heroph.png",
       },
       {
         name: "DMCI Real Estate Portal",
@@ -230,6 +202,11 @@ const websiteTiers: Tier[] = [
         name: "Tissue Market",
         url: "https://www.tissuemarket.com/",
         image: "/websites/tissuemarket.png",
+      },
+      {
+        name: "Q-Store",
+        url: "https://qstore.tissuemarket.com/",
+        image: "/websites/qstore.png",
       },
       {
         name: "Yamaaraw E-Commerce",
@@ -325,7 +302,7 @@ const packages: PricingPackage[] = [
 ];
 
 /* ============================================================================
- * UI — rich dark theme: glow, glass, motion (marquee + scan line only)
+ * UI — rich dark theme: glow, glass, motion (marquee only)
  * ========================================================================== */
 const mono = "font-mono";
 const allSites = websiteTiers.flatMap((t) =>
@@ -334,13 +311,9 @@ const allSites = websiteTiers.flatMap((t) =>
 
 const css = `
 @keyframes marquee { to { transform: translateX(-50%); } }
-@keyframes scan { 0% { top: 0; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
-@keyframes floaty { 50% { transform: translateY(-8px); } }
 .wd-marquee { animation: marquee 70s linear infinite; }
 .wd-marquee:hover { animation-play-state: paused; }
-.wd-scan { animation: scan 4s ease-in-out infinite; }
-.wd-float { animation: floaty 6s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .wd-marquee, .wd-scan, .wd-float { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wd-marquee { animation: none; } }
 `;
 
 const grad = (dir: string, ...stops: string[]): React.CSSProperties => ({
@@ -408,16 +381,8 @@ function SectionHead({
   );
 }
 
-/* ---- HERO ---- */
-const chipPos = [
-  "left-0 top-6 md:-left-6",
-  "right-0 top-16 md:-right-6",
-  "left-2 bottom-20 md:-left-10",
-  "right-2 bottom-6 md:-right-4",
-];
-
-function Hero({ onAudit }: { onAudit: () => void }) {
-  const s = services[0];
+/* ---- STATS ---- */
+function Stats() {
   const stats = [
     { v: String(allSites.length), l: "live sites built" },
     { v: String(websiteTiers.length), l: "tiers to choose from" },
@@ -427,91 +392,19 @@ function Hero({ onAudit }: { onAudit: () => void }) {
     },
   ];
   return (
-    <div className="mb-8 w-full">
-      <div className="grid items-center gap-14 lg:grid-cols-2">
-        <div>
-          <span
-            className={`${mono} inline-flex items-center gap-2 rounded-full border border-[#f5a623]/30 bg-[#f5a623]/10 px-3 py-1 text-xs text-[#f5a623]`}
+    <div
+      className={`${glass} grid w-full grid-cols-3 divide-x divide-white/10 rounded-2xl`}
+    >
+      {stats.map((x) => (
+        <div key={x.l} className="px-3 py-6 text-center">
+          <p
+            className={`${mono} text-2xl font-bold text-[#f5a623] sm:text-4xl`}
           >
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f5a623]" />
-            {s.title}
-          </span>
-          <h1 className="mt-5 whitespace-pre-line text-4xl font-bold leading-[1.1] text-white font-['Poetsen_One'] sm:text-5xl lg:text-[3.4rem]">
-            {s.subtitle}
-          </h1>
-          <p className="mt-5 max-w-md text-[#8a97bd]">
-            Most slow, dated sites quietly turn visitors away. Find out what is
-            holding yours back, then fix it with a build that fits your
-            business.
+            {x.v}
           </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <AuditButton onClick={onAudit} />
-            <a
-              href="#work"
-              className={`${glass} rounded-lg px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10`}
-            >
-              See our work
-            </a>
-          </div>
+          <p className="mt-1 text-xs text-[#b8c3e6] sm:text-sm">{x.l}</p>
         </div>
-
-        <div className="relative mx-auto w-full max-w-lg">
-          <div
-            aria-hidden
-            className="absolute -inset-10 rounded-full"
-            style={{
-              backgroundImage:
-                "radial-gradient(circle, rgba(56,189,248,0.28), transparent 65%)",
-            }}
-          />
-          <div
-            className={`${glass} relative overflow-hidden rounded-2xl shadow-[0_0_80px_rgba(56,189,248,0.15)]`}
-          >
-            <div className="relative p-6">
-              <img
-                className="h-72 w-full object-contain"
-                alt={s.title}
-                src={`/images/services/${s.image}`}
-              />
-              <div
-                aria-hidden
-                className="wd-scan pointer-events-none absolute inset-x-0 h-16"
-                style={grad(
-                  "to bottom",
-                  "transparent",
-                  "rgba(56,189,248,0.25)",
-                  "transparent",
-                )}
-              />
-            </div>
-          </div>
-          {s.problems.map((p, i) => (
-            <div
-              key={p.label}
-              className={`wd-float absolute ${chipPos[i]} flex items-center gap-2 rounded-lg border border-[#ef4444]/50 bg-[#2a1020] px-3 py-2 text-xs font-semibold text-[#ffe4e6] shadow-lg`}
-              style={{ animationDelay: `${i * 0.8}s` }}
-            >
-              <p.icon className="h-3.5 w-3.5 text-[#f87171]" />
-              {p.label}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div
-        className={`${glass} mt-16 grid grid-cols-3 divide-x divide-white/10 rounded-2xl`}
-      >
-        {stats.map((x) => (
-          <div key={x.l} className="px-3 py-6 text-center">
-            <p
-              className={`${mono} text-2xl font-bold text-[#f5a623] sm:text-4xl`}
-            >
-              {x.v}
-            </p>
-            <p className="mt-1 text-xs text-[#b8c3e6] sm:text-sm">{x.l}</p>
-          </div>
-        ))}
-      </div>
+      ))}
     </div>
   );
 }
@@ -852,7 +745,7 @@ export default function WebsiteDevelopment() {
         className="pointer-events-none absolute -right-40 top-[60rem] h-96 w-96 rounded-full bg-[#f5a623]/10 blur-[120px]"
       />
       <section className="relative mx-auto w-full max-w-7xl px-4 pb-12 pt-28 sm:px-6 lg:px-8">
-        <Hero onAudit={openAudit} />
+        <Stats />
         <div className="h-16" />
         <Marquee />
         <Pricing />
