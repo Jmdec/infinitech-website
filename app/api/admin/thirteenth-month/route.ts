@@ -3,6 +3,7 @@
 // Proxies /api/admin/thirteenth-month to Laravel.
 // middleware.ts has already checked the "thirteenth_month_pay" permission and
 // put the service token in the Authorization header + x-admin-authorized: true.
+// The admin's own token goes in X-Admin-Token so Laravel knows WHO saved.
 
 import { NextRequest, NextResponse } from "next/server";
 
@@ -17,6 +18,7 @@ async function proxy(request: NextRequest) {
   }
 
   const authorization = request.headers.get("authorization");
+  const adminToken = request.cookies.get("adminToken")?.value;
 
   if (!authorization) {
     return NextResponse.json(
@@ -35,6 +37,7 @@ async function proxy(request: NextRequest) {
         headers: {
           Accept: "application/json",
           Authorization: authorization,
+          ...(adminToken ? { "X-Admin-Token": adminToken } : {}),
           ...(hasBody ? { "Content-Type": "application/json" } : {}),
         },
         body: hasBody ? await request.text() : undefined,
