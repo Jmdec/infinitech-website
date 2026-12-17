@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { downloadDocx, downloadPdf } from "@/lib/invoice-export";
 import {
   ArrowLeft,
+  Download,
   FileText,
   Loader,
   Pencil,
@@ -330,6 +332,7 @@ export default function InvoicePage() {
 
   const [form, setForm] = useState<Form | null>(null); // null = list view
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState<"pdf" | "docx" | null>(null);
 
   const [toDelete, setToDelete] = useState<InvoiceRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -526,6 +529,69 @@ export default function InvoicePage() {
       ["Address", form.address],
     ];
 
+    const download = async (type: "pdf" | "docx") => {
+      if (!form.id) {
+        toast.error("Save the invoice first so the download is recorded.");
+        return;
+      }
+      const cleanName = form.clientName.replace(/[\\/:*?"<>|]/g, "").trim();
+      const filename = `Invoice_${form.invoiceNo}_${cleanName}`;
+      const php = (n: number) => `PHP ${money(n)}`;
+
+      setExporting(type);
+      try {
+        if (type === "pdf") {
+          const el = document.getElementById("invoice-print");
+          if (!el) throw new Error("Invoice preview not found.");
+          await downloadPdf(el, filename);
+        } else {
+          await downloadDocx(
+            {
+              company: COMPANY,
+              logoSrc: LOGO_SRC,
+              invoiceNo: form.invoiceNo,
+              date: longDate(form.date),
+              terms: form.terms,
+              dueDate: longDate(form.dueDate),
+              clientRows,
+              productDescription: form.productDescription,
+              items: form.items.map((i) => {
+                const priced = !i.boxed && toNum(i.price) !== 0;
+                return {
+                  product: i.product,
+                  description: i.description,
+                  boxed: i.boxed,
+                  qty: priced ? String(qtyOf(i)) : "",
+                  price: priced ? php(toNum(i.price)) : "",
+                  total: priced ? php(lineTotal(i)) : "",
+                };
+              }),
+              subtotal: php(subtotal),
+              discount: discount > 0 ? `(${php(discount)})` : "",
+              downpayment: downpayment > 0 ? `(${php(downpayment)})` : "",
+              balance: php(balance),
+              conditions: form.conditions,
+              paymentNote: form.paymentNote,
+              bankName: form.bankName,
+              accountName: form.accountName,
+              accountNo: form.accountNo,
+              footer: form.footer,
+            },
+            filename,
+          );
+        }
+        void adminFetch(`/api/admin/invoices/${form.id}/downloaded`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        }).catch(() => {});
+      } catch (e) {
+        console.error(e);
+        toast.error(`Failed to create the ${type.toUpperCase()} file.`);
+      } finally {
+        setExporting(null);
+      }
+    };
+
     return (
       <div className="min-h-full bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/20">
         <style>{`
@@ -584,8 +650,24 @@ export default function InvoicePage() {
               onClick={printInvoice}
             >
               <Printer className="mr-2 h-4 w-4" />
-              Print / PDF
+              Print
             </Button>
+            {(["pdf", "docx"] as const).map((type) => (
+              <Button
+                key={type}
+                variant="outline"
+                className="border-white/30 bg-white/10 text-white hover:bg-white/20"
+                disabled={exporting !== null}
+                onClick={() => void download(type)}
+              >
+                {exporting === type ? (
+                  <Loader className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="mr-2 h-4 w-4" />
+                )}
+                {type.toUpperCase()}
+              </Button>
+            ))}
             <Button
               className="bg-white font-semibold text-blue-700 hover:bg-blue-50"
               disabled={saving}
