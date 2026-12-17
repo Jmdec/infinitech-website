@@ -392,6 +392,9 @@ const EXPORT_COLUMNS = (year: number): ExportColumn[] => [
 const TH =
   "whitespace-nowrap border border-slate-300 px-2 py-2 text-center text-[10px] font-bold leading-tight text-slate-800";
 const TD = "border border-slate-200 px-1 py-1 text-right text-xs";
+// Month label + two amount boxes; narrower label column on phones.
+const MONTH_GRID =
+  "grid grid-cols-[48px_minmax(0,1fr)_minmax(0,1fr)] sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)]";
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
@@ -884,7 +887,7 @@ export default function ThirteenthMonthPage() {
     return (
       <input
         aria-label={`${month}/${cutoff} amount`}
-        className={`h-8 ${wide ? "w-full" : "w-[104px]"} rounded border px-2 text-right text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-blue-600 placeholder:text-blue-600 ${
+        className={`h-8 ${wide ? "w-full min-w-0" : "w-[104px]"} rounded border px-2 text-right text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-blue-600 placeholder:text-blue-600 ${
           source === "manual"
             ? "border-amber-300 bg-amber-50 font-semibold text-amber-900"
             : "border-transparent bg-white text-slate-900 hover:border-slate-200"
@@ -908,6 +911,57 @@ export default function ThirteenthMonthPage() {
       />
     );
   };
+
+  // Employee list used by the Form and Statement views.
+  // Shorter on phones so the details below stay reachable.
+  const renderEmployeeList = (footer?: React.ReactNode) => (
+    <Card className="flex max-h-[45vh] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:max-h-[80vh]">
+      <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto overflow-x-hidden">
+        {loading ? (
+          <li className="flex h-40 items-center justify-center text-sm text-slate-500">
+            <Loader className="mr-2 h-4 w-4 animate-spin" />
+            Loading 13th month...
+          </li>
+        ) : computed.length === 0 ? (
+          <li className="flex h-40 items-center justify-center px-4 text-center text-sm text-slate-500">
+            No employees match your search.
+          </li>
+        ) : (
+          computed.map(({ employee, prorated }, i) => (
+            <li key={employee.id} className="flex min-w-0 items-center">
+              <input
+                type="checkbox"
+                className="ml-3 shrink-0"
+                aria-label={`Select ${getPayrollName(employee)}`}
+                checked={checkedIds.has(employee.id)}
+                onChange={() => toggle(employee.id)}
+              />
+              <button
+                className={`flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors ${
+                  i === selectedIndex ? "bg-blue-50" : "hover:bg-slate-50"
+                }`}
+                type="button"
+                onClick={() => setSelectedId(employee.id)}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-slate-900">
+                    {getPayrollName(employee)}
+                  </p>
+                  <p className="font-mono text-xs text-slate-500">
+                    {employee.id_number}
+                  </p>
+                </div>
+                <p className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
+                  {money(prorated)}
+                </p>
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
+      {footer}
+    </Card>
+  );
 
   return (
     <div className="min-h-full bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/20">
@@ -953,7 +1007,7 @@ export default function ThirteenthMonthPage() {
         </div>
       </div>
 
-      <div className="w-full min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
+      <div className="w-full min-w-0 space-y-5 py-5 sm:px-6 sm:py-8 lg:px-8">
         {/* ── Page tabs ── */}
         <div className="rounded-2xl border border-slate-200 bg-white px-4 shadow-sm">
           <div className="flex gap-1">
@@ -1010,7 +1064,7 @@ export default function ThirteenthMonthPage() {
                     {VIEWS.map((v) => (
                       <Button
                         key={v.key}
-                        className={`h-10 rounded-none px-4 shadow-none ${
+                        className={`h-10 rounded-none px-3 shadow-none sm:px-4 ${
                           view === v.key
                             ? "bg-slate-800 text-white hover:bg-slate-900"
                             : "bg-white text-slate-700 hover:bg-slate-50"
@@ -1024,7 +1078,7 @@ export default function ThirteenthMonthPage() {
                     ))}
                   </div>
 
-                  <div className="relative min-w-[220px] max-w-sm flex-1">
+                  <div className="relative w-full sm:w-auto sm:min-w-[220px] sm:max-w-sm sm:flex-1">
                     <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
                     <Input
                       aria-label="Search employees"
@@ -1035,8 +1089,8 @@ export default function ThirteenthMonthPage() {
                     />
                   </div>
 
-                  <div className="ml-auto flex flex-wrap items-center gap-2">
-                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+                    <label className="flex w-full items-center gap-2 text-sm text-slate-700 sm:w-auto">
                       <input
                         type="checkbox"
                         checked={allChecked}
@@ -1078,7 +1132,7 @@ export default function ThirteenthMonthPage() {
                       </Button>
                     )}
                     <Button
-                      className="h-10 bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700"
+                      className="h-10 w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700 sm:w-auto"
                       disabled={!dirty || saving || loading}
                       type="button"
                       onClick={handleSave}
@@ -1129,12 +1183,12 @@ export default function ThirteenthMonthPage() {
                       <thead className="sticky top-0 z-30">
                         <tr>
                           <th
-                            className={`${TH} sticky left-0 z-40 w-[110px] min-w-[110px] bg-green-200`}
+                            className={`${TH} w-[110px] min-w-[110px] bg-green-200 sm:sticky sm:left-0 sm:z-40`}
                           >
                             EMPLOYEE ID
                           </th>
                           <th
-                            className={`${TH} sticky left-[110px] z-40 w-[230px] min-w-[230px] bg-green-200`}
+                            className={`${TH} sticky left-0 z-40 w-[150px] min-w-[150px] bg-green-200 sm:left-[110px] sm:w-[230px] sm:min-w-[230px]`}
                           >
                             EMPLOYEE NAME
                           </th>
@@ -1196,7 +1250,7 @@ export default function ThirteenthMonthPage() {
 
                             return (
                               <tr key={id} className="hover:bg-blue-50/40">
-                                <td className="sticky left-0 z-10 w-[110px] min-w-[110px] whitespace-nowrap border border-slate-200 bg-slate-50 px-3 py-1.5 text-center font-mono text-xs">
+                                <td className="w-[110px] min-w-[110px] whitespace-nowrap border border-slate-200 bg-slate-50 px-3 py-1.5 text-center font-mono text-xs sm:sticky sm:left-0 sm:z-10">
                                   <label className="flex items-center gap-2">
                                     <input
                                       type="checkbox"
@@ -1206,7 +1260,7 @@ export default function ThirteenthMonthPage() {
                                     {employee.id_number}
                                   </label>
                                 </td>
-                                <td className="sticky left-[110px] z-10 whitespace-nowrap border border-slate-200 bg-yellow-100 px-3 py-1.5 text-left text-xs font-medium">
+                                <td className="sticky left-0 z-10 w-[150px] min-w-[150px] max-w-[150px] border border-slate-200 bg-yellow-100 px-3 py-1.5 text-left text-xs font-medium sm:left-[110px] sm:w-[230px] sm:min-w-[230px] sm:max-w-none sm:whitespace-nowrap">
                                   {getPayrollName(employee)}
                                   {!isActive(employee) && (
                                     <span className="ml-1.5 text-[10px] font-normal text-slate-500">
@@ -1249,7 +1303,7 @@ export default function ThirteenthMonthPage() {
                         <tfoot className="sticky bottom-0 z-30">
                           <tr className="bg-slate-100 text-xs font-bold">
                             <td
-                              className="sticky left-0 border border-slate-300 bg-slate-100 px-3 py-2 text-right"
+                              className="border border-slate-300 bg-slate-100 px-3 py-2 text-right"
                               colSpan={3 + SLOTS.length}
                             >
                               TOTAL
@@ -1269,55 +1323,9 @@ export default function ThirteenthMonthPage() {
               </Card>
             ) : view === "form" ? (
               /* ───────────── FORM VIEW (one employee) ───────────── */
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
                 {/* Employee list */}
-                <Card className="flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
-                    {loading ? (
-                      <li className="flex h-40 items-center justify-center text-sm text-slate-500">
-                        <Loader className="mr-2 h-4 w-4 animate-spin" />
-                        Loading 13th month...
-                      </li>
-                    ) : computed.length === 0 ? (
-                      <li className="flex h-40 items-center justify-center px-4 text-center text-sm text-slate-500">
-                        No employees match your search.
-                      </li>
-                    ) : (
-                      computed.map(({ employee, prorated }, i) => (
-                        <li key={employee.id} className="flex items-center">
-                          <input
-                            type="checkbox"
-                            className="ml-3 shrink-0"
-                            aria-label={`Select ${getPayrollName(employee)}`}
-                            checked={checkedIds.has(employee.id)}
-                            onChange={() => toggle(employee.id)}
-                          />
-                          <button
-                            className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
-                              i === selectedIndex
-                                ? "bg-blue-50"
-                                : "hover:bg-slate-50"
-                            }`}
-                            type="button"
-                            onClick={() => setSelectedId(employee.id)}
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-slate-900">
-                                {getPayrollName(employee)}
-                              </p>
-                              <p className="font-mono text-xs text-slate-500">
-                                {employee.id_number}
-                              </p>
-                            </div>
-                            <p className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
-                              {money(prorated)}
-                            </p>
-                          </button>
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                </Card>
+                {renderEmployeeList()}
 
                 {/* Employee form */}
                 <Card className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -1327,8 +1335,8 @@ export default function ThirteenthMonthPage() {
                     </div>
                   ) : (
                     <div>
-                      <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
-                        <div className="min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
+                        <div className="min-w-0 flex-1 basis-40">
                           <h2 className="truncate text-base font-semibold text-slate-900">
                             {getPayrollName(current.employee)}
                           </h2>
@@ -1365,13 +1373,13 @@ export default function ThirteenthMonthPage() {
                         <div className="min-w-0 space-y-6">
                           <section>
                             <SectionTitle>Employment</SectionTitle>
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                              <label className="block">
+                            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                              <label className="block min-w-0">
                                 <span className="mb-1 block text-xs font-medium text-slate-600">
                                   Start date
                                 </span>
                                 <Input
-                                  className="h-10"
+                                  className="h-10 w-full min-w-0"
                                   type="date"
                                   value={current.meta.start_date}
                                   onChange={(e) =>
@@ -1383,12 +1391,12 @@ export default function ThirteenthMonthPage() {
                                   }
                                 />
                               </label>
-                              <label className="block">
+                              <label className="block min-w-0">
                                 <span className="mb-1 block text-xs font-medium text-slate-600">
                                   End date
                                 </span>
                                 <Input
-                                  className="h-10"
+                                  className="h-10 w-full min-w-0"
                                   type="date"
                                   value={current.meta.end_date}
                                   onChange={(e) =>
@@ -1400,12 +1408,12 @@ export default function ThirteenthMonthPage() {
                                   }
                                 />
                               </label>
-                              <label className="block">
+                              <label className="block min-w-0">
                                 <span className="mb-1 block text-xs font-medium text-slate-600">
                                   Remarks
                                 </span>
                                 <Input
-                                  className="h-10"
+                                  className="h-10 w-full min-w-0"
                                   maxLength={255}
                                   value={current.meta.remarks}
                                   onChange={(e) =>
@@ -1423,7 +1431,9 @@ export default function ThirteenthMonthPage() {
                           <section>
                             <SectionTitle>Amount per cut-off</SectionTitle>
                             <div className="overflow-hidden rounded-xl border border-slate-200">
-                              <div className="grid grid-cols-[110px_1fr_1fr] bg-slate-100 text-xs font-semibold text-slate-700">
+                              <div
+                                className={`${MONTH_GRID} bg-slate-100 text-xs font-semibold text-slate-700`}
+                              >
                                 <div className="px-3 py-2">Month</div>
                                 <div className="px-3 py-2 text-center">
                                   1-15
@@ -1435,12 +1445,12 @@ export default function ThirteenthMonthPage() {
                               {MONTHS.map((m, i) => (
                                 <div
                                   key={m}
-                                  className="grid grid-cols-[110px_1fr_1fr] items-center border-t border-slate-100"
+                                  className={`${MONTH_GRID} items-center border-t border-slate-100`}
                                 >
                                   <div className="px-3 py-1.5 text-sm text-slate-700">
                                     {MONTHS_SHORT[i]}
                                   </div>
-                                  <div className="px-2 py-1">
+                                  <div className="min-w-0 px-2 py-1">
                                     {renderSlotInput(
                                       current.employee.id,
                                       i + 1,
@@ -1448,7 +1458,7 @@ export default function ThirteenthMonthPage() {
                                       true,
                                     )}
                                   </div>
-                                  <div className="px-2 py-1">
+                                  <div className="min-w-0 px-2 py-1">
                                     {renderSlotInput(
                                       current.employee.id,
                                       i + 1,
@@ -1492,53 +1502,8 @@ export default function ThirteenthMonthPage() {
               </div>
             ) : (
               /* ───────────── STATEMENT VIEW (image card per employee) ───────────── */
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
-                <Card className="flex max-h-[80vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
-                    {loading ? (
-                      <li className="flex h-40 items-center justify-center text-sm text-slate-500">
-                        <Loader className="mr-2 h-4 w-4 animate-spin" />
-                        Loading 13th month...
-                      </li>
-                    ) : computed.length === 0 ? (
-                      <li className="flex h-40 items-center justify-center px-4 text-center text-sm text-slate-500">
-                        No employees match your search.
-                      </li>
-                    ) : (
-                      computed.map(({ employee, prorated }, i) => (
-                        <li key={employee.id} className="flex items-center">
-                          <input
-                            type="checkbox"
-                            className="ml-3 shrink-0"
-                            aria-label={`Select ${getPayrollName(employee)}`}
-                            checked={checkedIds.has(employee.id)}
-                            onChange={() => toggle(employee.id)}
-                          />
-                          <button
-                            className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors ${
-                              i === selectedIndex
-                                ? "bg-blue-50"
-                                : "hover:bg-slate-50"
-                            }`}
-                            type="button"
-                            onClick={() => setSelectedId(employee.id)}
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-slate-900">
-                                {getPayrollName(employee)}
-                              </p>
-                              <p className="font-mono text-xs text-slate-500">
-                                {employee.id_number}
-                              </p>
-                            </div>
-                            <p className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
-                              {money(prorated)}
-                            </p>
-                          </button>
-                        </li>
-                      ))
-                    )}
-                  </ul>
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+                {renderEmployeeList(
                   <div className="border-t border-slate-100 p-3">
                     <Button
                       className="h-9 w-full"
@@ -1550,8 +1515,8 @@ export default function ThirteenthMonthPage() {
                       <Download className="mr-2 h-4 w-4" />
                       Download selected ({selected.length})
                     </Button>
-                  </div>
-                </Card>
+                  </div>,
+                )}
 
                 <Card className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   {!current ? (
@@ -1565,8 +1530,8 @@ export default function ThirteenthMonthPage() {
 
                       return (
                         <div>
-                          <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
-                            <div className="min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:px-5">
+                            <div className="min-w-0 flex-1 basis-40">
                               <h2 className="truncate text-base font-semibold text-slate-900">
                                 {stmt.name}
                               </h2>
