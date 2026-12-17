@@ -5,7 +5,6 @@ import {
   BarChart3,
   Boxes,
   Building2,
-  CalendarCheck,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -144,11 +143,13 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "My Overtime",
             icon: Hourglass,
           },
-          {
-            href: "/admin/my-attendance",
-            label: "My Attendance",
-            icon: CalendarCheck,
-          },
+          // My Attendance: commented out for now. Uncomment to restore
+          // (and re-import CalendarCheck from lucide-react).
+          // {
+          //   href: "/admin/my-attendance",
+          //   label: "My Attendance",
+          //   icon: CalendarCheck,
+          // },
           { href: "/admin/my-coe", label: "My COE", icon: FileText },
           {
             href: "/admin/my-evaluation",
@@ -247,11 +248,13 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             icon: Clock,
             anyOf: ["tardiness", "leave_requests"],
           },
-          {
-            href: "/admin/employee-attendance",
-            label: "Employee Attendance",
-            icon: CalendarCheck,
-          },
+          // Employee Attendance: commented out for now. Uncomment to restore
+          // (and re-import CalendarCheck from lucide-react).
+          // {
+          //   href: "/admin/employee-attendance",
+          //   label: "Employee Attendance",
+          //   icon: CalendarCheck,
+          // },
           // REMOVED: "/admin/leave-request" (Leave Monitoring). It is now a
           // tab inside Attendance Monitoring.
           {
