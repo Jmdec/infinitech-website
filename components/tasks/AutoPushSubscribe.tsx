@@ -1,7 +1,8 @@
 "use client";
 // components/tasks/AutoPushSubscribe.tsx
 //
-// Mounted once in AdminShell. As soon as the admin is signed in:
+// Mounted once in AdminShell. As soon as ANY employee is signed in (needed for
+// payslip notifications, not only for people with My Tasks access):
 //   - permission already granted -> subscribes this device right away
 //   - permission not asked yet   -> asks on the first click/tap/keypress
 //     (browsers, Safari/iOS especially, only allow the prompt after a user action)
@@ -25,8 +26,8 @@ async function subscribeDevice() {
   if (!VAPID_PUBLIC_KEY) return;
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
 
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (!registration) return;
+  // "ready" waits for the service worker, so a first visit is not skipped.
+  const registration = await navigator.serviceWorker.ready;
 
   const subscription =
     (await registration.pushManager.getSubscription()) ??
@@ -43,9 +44,11 @@ async function subscribeDevice() {
   if (response.ok) sessionStorage.setItem(SENT_KEY, "1");
 }
 
-export default function AutoPushSubscribe({ enabled }: { enabled: boolean }) {
+// `enabled` is still accepted so AdminShell needs no change, but it is no
+// longer used: every signed-in employee gets subscribed.
+export default function AutoPushSubscribe(_props: { enabled?: boolean }) {
   useEffect(() => {
-    if (!enabled || typeof Notification === "undefined") return;
+    if (typeof Notification === "undefined") return;
     if (Notification.permission === "denied") return;
 
     let cancelled = false;
@@ -58,7 +61,9 @@ export default function AutoPushSubscribe({ enabled }: { enabled: boolean }) {
 
     if (Notification.permission === "granted") {
       if (sessionStorage.getItem(SENT_KEY) !== "1") run();
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     // permission === "default": ask on the first interaction.
@@ -76,7 +81,7 @@ export default function AutoPushSubscribe({ enabled }: { enabled: boolean }) {
       window.removeEventListener("pointerdown", ask);
       window.removeEventListener("keydown", ask);
     };
-  }, [enabled]);
+  }, []);
 
   return null;
 }

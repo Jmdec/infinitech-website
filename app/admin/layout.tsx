@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import PayslipNotifierGate from "@/components/notifications/PayslipNotifierGate";
 import AdminShell from "./admin-shell";
 
 export const metadata: Metadata = {
@@ -24,6 +25,7 @@ export default function AdminLayout({
   return (
     <Suspense fallback={null}>
       <AdminShell>{children}</AdminShell>
+      <PayslipNotifierGate />
     </Suspense>
   );
 }

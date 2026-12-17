@@ -29,11 +29,17 @@ self.addEventListener("push", (event) => {
 
   const isAnnouncement = data.type === "announcement";
   const isApproval = data.type === "approval";
+  const isPayslip = data.type === "payslip";
   // NEW: a new assignment that auto-started on top of another task.
   // The employee can answer Start / Pause right from the notification.
   const isDecision = data.type === "task_decision" && Boolean(data.task_id);
   const target =
-    data.url || (isApproval ? "/admin/for-approval" : "/admin/my-tasks");
+    data.url ||
+    (isApproval
+      ? "/admin/for-approval"
+      : isPayslip
+        ? "/admin/my-profile"
+        : "/admin/my-tasks");
 
   event.waitUntil(
     (async () => {
@@ -42,13 +48,15 @@ self.addEventListener("push", (event) => {
         includeUncontrolled: true,
       });
 
-      // 1) Real-time: tell every open tab. Announcements use their own message
-      //    type so the My Tasks page doesn't refresh for them.
+      // 1) Real-time: tell every open tab. Announcements and payslips use their
+      //    own message type so the My Tasks page doesn't refresh for them.
       const messageType = isAnnouncement
         ? "announcement:push"
         : isApproval
           ? "approval:push"
-          : "my-tasks:push";
+          : isPayslip
+            ? "payslip:push"
+            : "my-tasks:push";
       clients.forEach((client) =>
         client.postMessage({ type: messageType, payload: data }),
       );
@@ -56,13 +64,16 @@ self.addEventListener("push", (event) => {
       // 2) Skip the system notification only when the person is already looking
       //    at the page that shows it. For announcements that means the
       //    dashboard; on any other page they still get the notification.
+      //    Payslips ALWAYS show: no page displays them in real time.
       //    (For a decision, the in-app dialog already opens, so skipping is fine.)
-      const looking = clients.some(
-        (client) =>
-          client.visibilityState === "visible" &&
-          client.focused &&
-          (!isAnnouncement || samePath(client.url, target)),
-      );
+      const looking =
+        !isPayslip &&
+        clients.some(
+          (client) =>
+            client.visibilityState === "visible" &&
+            client.focused &&
+            (!isAnnouncement || samePath(client.url, target)),
+        );
       if (looking) return;
 
       // 3) Otherwise show a system notification.
@@ -78,9 +89,11 @@ self.addEventListener("push", (event) => {
             ? "New announcement"
             : isApproval
               ? "New request for approval"
-              : isDecision
-                ? "New task assigned"
-                : "New task"),
+              : isPayslip
+                ? "New payslip available"
+                : isDecision
+                  ? "New task assigned"
+                  : "New task"),
         {
           body: data.body || "",
           icon: ICON,
