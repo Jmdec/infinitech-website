@@ -7,7 +7,8 @@
 //         (optional) LARAVEL_SERVICE_TOKEN, used as a fallback to read the record
 //
 // To: the employee who filed the request
-// CC: HR (SMTP_RECEIVER + general list from Admin > Settings), so there's a record
+// CC: Management (SMTP_RECEIVER + general list + supervisors/Management from
+//     Admin > Settings), so there's a record
 // Reply-To: the person who made the decision (from the session)
 //
 // SECURITY: the browser only sends the request ID. Recipient, status, amount and
@@ -25,7 +26,7 @@ export const runtime = "nodejs";
 const laravelUrl = process.env.LARAVEL_API_URL || "http://localhost:8000";
 
 // Set to false if you only want the employee to receive the email.
-const CC_HR = true;
+const CC_MANAGEMENT = true;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -212,7 +213,8 @@ export async function POST(request: NextRequest) {
 
   // The person who made the decision (for Reply-To and the signature).
   const approverName =
-    String(pick(session, "employee.name", "name", "user.name") ?? "") || "HR";
+    String(pick(session, "employee.name", "name", "user.name") ?? "") ||
+    "Management";
   const approverEmail = String(
     pick(session, "employee.email_address", "email", "user.email") ?? "",
   ).trim();
@@ -235,10 +237,14 @@ export async function POST(request: NextRequest) {
   // To: the employee. CC: HR list (optional), never duplicating the To address.
   const to = [employeeEmail];
   let cc: string[] = [];
-  if (CC_HR) {
+  if (CC_MANAGEMENT) {
     try {
-      const { to: savedTo } = await getNotificationRecipients(department);
-      cc = Array.from(new Set(normalizeEmails([SMTP_RECEIVER, ...savedTo])));
+      // general list (to) + supervisors / Management (cc) from Settings
+      const { to: savedTo, cc: savedCc } =
+        await getNotificationRecipients(department);
+      cc = Array.from(
+        new Set(normalizeEmails([SMTP_RECEIVER, ...savedTo, ...savedCc])),
+      );
     } catch {
       cc = normalizeEmails([SMTP_RECEIVER]);
     }
