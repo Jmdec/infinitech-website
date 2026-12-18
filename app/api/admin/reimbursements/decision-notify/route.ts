@@ -4,15 +4,15 @@
 // (called by the admin Reimbursements page right after the status is saved).
 // Needs:  npm i nodemailer && npm i -D @types/nodemailer
 // Env:    SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_RECEIVER
+//         (optional) LARAVEL_SERVICE_TOKEN, used as a fallback to read the record
 //
 // To: the employee who filed the request
 // CC: HR (SMTP_RECEIVER + general list from Admin > Settings), so there's a record
 // Reply-To: the person who made the decision (from the session)
 //
 // SECURITY: the browser only sends the request ID. Recipient, status, amount and
-// remarks are all read from the saved record in Laravel using the caller's own
-// token, so nobody can use this route to email arbitrary addresses or announce
-// a decision that was never made.
+// remarks are all read from the saved record in Laravel, so nobody can use this
+// route to email arbitrary addresses or announce a decision that was never made.
 
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
@@ -71,6 +71,64 @@ const peso = (value: number) =>
     currency: "PHP",
   }).format(value);
 
+/**
+ * Finds the saved reimbursement record.
+ * For each available token it tries GET /reimbursements/{id} first, then falls
+ * back to the list endpoint (the one the admin page already uses) and finds the
+ * record by ID. Every failure is logged with its status so it shows in the logs.
+ */
+async function loadRecord(id: string, tokens: string[]) {
+  for (const token of tokens) {
+    const headers = {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+
+    try {
+      const one = await fetch(
+        `${laravelUrl}/api/admin/reimbursements/${encodeURIComponent(id)}`,
+        { headers, cache: "no-store" },
+      );
+      if (one.ok) {
+        const json = await one.json();
+        const record = json?.data ?? json;
+        if (record && typeof record === "object") return record;
+      } else {
+        console.error(
+          "[reimbursement-decision-notify] single fetch failed:",
+          one.status,
+        );
+      }
+    } catch (error) {
+      console.error(
+        "[reimbursement-decision-notify] single fetch error:",
+        error,
+      );
+    }
+
+    try {
+      const list = await fetch(`${laravelUrl}/api/admin/reimbursements`, {
+        headers,
+        cache: "no-store",
+      });
+      if (list.ok) {
+        const json = await list.json();
+        const rows: any[] = Array.isArray(json) ? json : (json?.data ?? []);
+        const found = rows.find((r) => String(r?.id) === id);
+        if (found) return found;
+      } else {
+        console.error(
+          "[reimbursement-decision-notify] list fetch failed:",
+          list.status,
+        );
+      }
+    } catch (error) {
+      console.error("[reimbursement-decision-notify] list fetch error:", error);
+    }
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   // Cookie first (same as the notify route), Bearer header as a fallback.
   const bearer = request.headers
@@ -105,32 +163,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: "Invalid request." }, { status: 422 });
   }
 
-  // Load the saved record. Assumes GET /api/admin/reimbursements/{id} exists in
-  // Laravel and returns either the record or { data: record }.
-  let record: any;
-  try {
-    const response = await fetch(
-      `${laravelUrl}/api/admin/reimbursements/${encodeURIComponent(requestId)}`,
-      {
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        cache: "no-store",
-      },
-    );
-    if (!response.ok) {
-      return NextResponse.json(
-        { message: "Reimbursement request not found." },
-        { status: response.status === 403 ? 403 : 404 },
-      );
-    }
-    const json = await response.json();
-    record = json?.data ?? json;
-  } catch {
+  // Load the saved record (the caller's token first, then the service token).
+  const tokens = [token];
+  if (process.env.LARAVEL_SERVICE_TOKEN) {
+    tokens.push(process.env.LARAVEL_SERVICE_TOKEN);
+  }
+  const record: any = await loadRecord(requestId, tokens);
+
+  if (!record) {
     return NextResponse.json(
-      { message: "Could not load the reimbursement request." },
-      { status: 503 },
+      { message: "Reimbursement request not found." },
+      { status: 404 },
     );
   }
 

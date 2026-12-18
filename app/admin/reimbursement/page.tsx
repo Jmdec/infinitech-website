@@ -2,13 +2,11 @@
 
 // app/admin/reimbursements/page.tsx
 //
-// Admin side of Reimbursements: review, approve/reject (with remarks) and
-// delete requests, plus a Logs tab (approve/reject/delete history).
+// Admin side of Reimbursements: review, approve/reject (with remarks),
+// release (proof of release required) and delete requests, plus a Logs tab.
 // Self-contained on purpose: it only needs Button, Card and Input from
-// components/ui, the types file from the employee page
-// (lib/reimbursement-types.ts) and components/reimbursement-logs.tsx.
-// No DataTable / Dialog / tanstack required.
-// Same colors as the My Leave page.
+// components/ui, the types file (lib/reimbursement-types.ts) and
+// components/reimbursement-logs.tsx.
 //
 // After a successful approve/reject, the EMPLOYEE is notified by email through
 // /api/admin/reimbursements/decision-notify.
@@ -20,7 +18,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  HandCoins,
   History,
+  ImagePlus,
   Loader2,
   Paperclip,
   Receipt,
@@ -54,6 +54,8 @@ const API_BASE = "/api/admin/reimbursements";
 
 // Next.js route that emails the employee (app/api/admin/reimbursements/decision-notify/route.ts)
 const DECISION_NOTIFY_ENDPOINT = "/api/admin/reimbursements/decision-notify";
+
+const MAX_RELEASE_PROOF = 5;
 
 async function readJson<T = any>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}));
@@ -112,7 +114,22 @@ const STATUS_LABEL: Record<ReimbursementStatus, string> = {
 const primaryButton =
   "bg-gradient-to-r from-blue-600 to-purple-600 font-semibold text-white hover:from-blue-700 hover:to-purple-700";
 
-function StatusBadge({ status }: { status: ReimbursementStatus }) {
+function StatusBadge({
+  status,
+  released,
+}: {
+  status: ReimbursementStatus;
+  released?: boolean;
+}) {
+  // "Released" is an approved request that already has its proof of release.
+  if (status === "approved" && released) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-800 ring-1 ring-inset ring-sky-600/20">
+        <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+        Released
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_STYLES[status]}`}
@@ -238,6 +255,7 @@ function RowActions({
   withLabels,
   onView,
   onDecide,
+  onRelease,
   onDelete,
 }: {
   item: Reimbursement;
@@ -245,6 +263,7 @@ function RowActions({
   withLabels?: boolean;
   onView: () => void;
   onDecide: (action: DecisionAction) => void;
+  onRelease: () => void;
   onDelete: () => void;
 }) {
   const updating = busy?.id === item.id;
@@ -297,6 +316,14 @@ function RowActions({
           )}
         </>
       )}
+      {item.status === "approved" &&
+        !item.released_at &&
+        btn(
+          "Release",
+          <HandCoins className="h-4 w-4 text-blue-600" />,
+          onRelease,
+          { disabled: updating },
+        )}
       {btn("Delete", <Trash2 className="h-4 w-4 text-rose-600" />, onDelete, {
         disabled: updating,
       })}
@@ -335,6 +362,20 @@ export default function ReimbursementAdminPage() {
     action: DecisionAction;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Release (proof of release is required)
+  const [releasing, setReleasing] = useState<Reimbursement | null>(null);
+  const [releaseFiles, setReleaseFiles] = useState<File[]>([]);
+  const [releaseBusy, setReleaseBusy] = useState(false);
+
+  const releasePreviews = useMemo(
+    () => releaseFiles.map((f) => URL.createObjectURL(f)),
+    [releaseFiles],
+  );
+  useEffect(
+    () => () => releasePreviews.forEach((u) => URL.revokeObjectURL(u)),
+    [releasePreviews],
+  );
 
   const tableRef = useRef<HTMLDivElement>(null);
 
@@ -500,6 +541,49 @@ export default function ReimbursementAdminPage() {
     } finally {
       setBusy(null);
       setRemarks("");
+    }
+  };
+
+  const openRelease = (item: Reimbursement) => {
+    setViewing(null);
+    setReleaseFiles([]);
+    setReleasing(item);
+  };
+
+  const closeRelease = () => {
+    if (releaseBusy) return;
+    setReleasing(null);
+    setReleaseFiles([]);
+  };
+
+  const submitRelease = async () => {
+    if (!releasing) return;
+    if (releaseFiles.length === 0) {
+      toast.error("Proof of release is required.");
+      return;
+    }
+    const item = releasing;
+    setReleaseBusy(true);
+    try {
+      const form = new FormData();
+      releaseFiles.forEach((f) => form.append("release_proof[]", f));
+      // No Content-Type header: the browser sets the multipart boundary.
+      const updated = await readJson<Reimbursement>(
+        await adminFetch(`${API_BASE}/${item.id}/release`, {
+          method: "POST",
+          body: form,
+        }),
+      );
+      setAll((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
+      toast.success(`${item.id} released.`);
+      setReleasing(null);
+      setReleaseFiles([]);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Couldn't mark as released.",
+      );
+    } finally {
+      setReleaseBusy(false);
     }
   };
 
@@ -828,7 +912,10 @@ export default function ReimbursementAdminPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3 align-top">
-                          <StatusBadge status={r.status} />
+                          <StatusBadge
+                            status={r.status}
+                            released={!!r.released_at}
+                          />
                         </td>
                         <td className="px-4 py-3 align-top">
                           <RowActions
@@ -836,6 +923,7 @@ export default function ReimbursementAdminPage() {
                             busy={busy}
                             onView={() => setViewing(r)}
                             onDecide={(action) => openDecision(r, action)}
+                            onRelease={() => openRelease(r)}
                             onDelete={() => setToDelete(r)}
                           />
                         </td>
@@ -873,7 +961,10 @@ export default function ReimbursementAdminPage() {
                       <p className="text-xs text-slate-400">{r.id}</p>
                     </div>
                     <div className="flex flex-col items-end gap-2">
-                      <StatusBadge status={r.status} />
+                      <StatusBadge
+                        status={r.status}
+                        released={!!r.released_at}
+                      />
                       <SelectBox
                         label={`Select ${r.employee_name}`}
                         checked={selectedIds.has(r.id)}
@@ -905,6 +996,7 @@ export default function ReimbursementAdminPage() {
                       withLabels
                       onView={() => setViewing(r)}
                       onDecide={(action) => openDecision(r, action)}
+                      onRelease={() => openRelease(r)}
                       onDelete={() => setToDelete(r)}
                     />
                   </div>
@@ -988,6 +1080,14 @@ export default function ReimbursementAdminPage() {
                 <Check className="mr-1.5 h-4 w-4" /> Approve
               </Button>
             </>
+          ) : viewing?.status === "approved" && !viewing.released_at ? (
+            <Button
+              type="button"
+              className={primaryButton}
+              onClick={() => openRelease(viewing)}
+            >
+              <HandCoins className="mr-1.5 h-4 w-4" /> Release
+            </Button>
           ) : undefined
         }
       >
@@ -1064,7 +1164,10 @@ export default function ReimbursementAdminPage() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Detail label="Status">
-                <StatusBadge status={viewing.status} />
+                <StatusBadge
+                  status={viewing.status}
+                  released={!!viewing.released_at}
+                />
               </Detail>
               {viewing.admin_remarks && (
                 <Detail label="Admin remarks">{viewing.admin_remarks}</Detail>
@@ -1089,6 +1192,32 @@ export default function ReimbursementAdminPage() {
                       <img
                         src={url}
                         alt={`Proof ${i + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {viewing.released_at && (
+              <div>
+                <p className="mb-2 text-xs text-slate-500">
+                  Proof of release · {formatDate(viewing.released_at)}
+                </p>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {(viewing.release_proof ?? []).map((url, i) => (
+                    <a
+                      key={`${url}-${i}`}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={`Release proof ${i + 1}`}
                         className="h-full w-full object-cover"
                       />
                     </a>
@@ -1155,6 +1284,95 @@ export default function ReimbursementAdminPage() {
           The employee will get an email with this decision
           {remarks.trim() ? " and your remarks" : ""}.
         </p>
+      </Modal>
+
+      {/* Release: proof of release is required */}
+      <Modal
+        open={!!releasing}
+        onClose={closeRelease}
+        title="Release reimbursement"
+        description={
+          releasing
+            ? `${releasing.employee_name} · ${formatCurrency(Number(releasing.amount))}`
+            : ""
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={releaseBusy}
+              onClick={closeRelease}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={releaseBusy || releaseFiles.length === 0}
+              onClick={submitRelease}
+              className={primaryButton}
+            >
+              {releaseBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Mark as released
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-sm font-medium text-slate-800">
+            Proof of release <span className="text-rose-600">*</span>
+          </p>
+          <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-600 hover:border-blue-400 hover:bg-blue-50/50">
+            <ImagePlus className="h-6 w-6 text-slate-400" />
+            <span>Click to upload screenshot / photo</span>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const picked = Array.from(e.target.files ?? []);
+                if (picked.length) {
+                  setReleaseFiles((prev) =>
+                    [...prev, ...picked].slice(0, MAX_RELEASE_PROOF),
+                  );
+                }
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {releaseFiles.length > 0 && (
+            <div className="grid grid-cols-3 gap-2">
+              {releasePreviews.map((src, i) => (
+                <div
+                  key={src}
+                  className="relative aspect-square overflow-hidden rounded-lg border border-slate-200"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={src}
+                    alt={`Release proof ${i + 1}`}
+                    className="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remove"
+                    onClick={() =>
+                      setReleaseFiles((prev) => prev.filter((_, x) => x !== i))
+                    }
+                    className="absolute right-1 top-1 rounded-full bg-slate-900/70 p-1 text-white hover:bg-slate-900"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-xs text-slate-500">
+            At least 1 image, up to {MAX_RELEASE_PROOF}. This can&apos;t be
+            undone.
+          </p>
+        </div>
       </Modal>
 
       {/* Delete confirm */}

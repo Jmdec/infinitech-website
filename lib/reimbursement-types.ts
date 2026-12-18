@@ -60,6 +60,9 @@ export interface Reimbursement {
   proof: string[];
   status: ReimbursementStatus;
   admin_remarks: string | null;
+  // Set when the money has been released (only possible once approved).
+  released_at?: string | null;
+  release_proof?: string[];
   created_at: string;
 }
 
@@ -309,7 +312,12 @@ export const STATUS_BADGE_VARIANT: Record<
 
 export type ReimbursementFormValues = Omit<
   Reimbursement,
-  "id" | "created_at" | "status" | "admin_remarks"
+  | "id"
+  | "created_at"
+  | "status"
+  | "admin_remarks"
+  | "released_at"
+  | "release_proof"
 >;
 
 export const EMPTY_FORM: ReimbursementFormValues = {
