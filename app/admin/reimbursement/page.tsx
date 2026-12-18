@@ -8,6 +8,9 @@
 // components/ui, the types file (lib/reimbursement-types.ts) and
 // components/reimbursement-logs.tsx.
 //
+// Tick the checkboxes, then use "Export Excel" or "Print / PDF" to get the
+// checked rows as a Liquidation Form (lib/liquidation-export.ts, needs `npm i exceljs`).
+//
 // After a successful approve/reject, the EMPLOYEE is notified by email through
 // /api/admin/reimbursements/decision-notify.
 
@@ -18,11 +21,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  FileSpreadsheet,
   HandCoins,
   History,
   ImagePlus,
   Loader2,
   Paperclip,
+  Printer,
   Receipt,
   Search,
   Trash2,
@@ -33,6 +38,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import ReimbursementLogs from "@/components/reimbursement-logs";
+import {
+  exportLiquidationXlsx,
+  printLiquidation,
+} from "@/lib/liquidation-export";
 import {
   PAGE_SIZE,
   PERSONAL_LABELS,
@@ -367,6 +376,7 @@ export default function ReimbursementAdminPage() {
   const [releasing, setReleasing] = useState<Reimbursement | null>(null);
   const [releaseFiles, setReleaseFiles] = useState<File[]>([]);
   const [releaseBusy, setReleaseBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const releasePreviews = useMemo(
     () => releaseFiles.map((f) => URL.createObjectURL(f)),
@@ -587,6 +597,28 @@ export default function ReimbursementAdminPage() {
     }
   };
 
+  /* ── liquidation form export (checked rows) ── */
+  const handleExportExcel = async () => {
+    if (selectedItems.length === 0) return;
+    setExporting(true);
+    try {
+      await exportLiquidationXlsx(selectedItems);
+      toast.success("Liquidation form downloaded.");
+    } catch (error) {
+      console.error("[liquidation-export]", error);
+      toast.error("Couldn't create the Excel file.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handlePrintForm = () => {
+    if (selectedItems.length === 0) return;
+    if (!printLiquidation(selectedItems)) {
+      toast.error("Allow pop-ups for this site to print or save as PDF.");
+    }
+  };
+
   const confirmDelete = async () => {
     if (!toDelete) return;
     const item = toDelete;
@@ -787,7 +819,7 @@ export default function ReimbursementAdminPage() {
 
                 <div className="flex flex-wrap items-center gap-3">
                   {selectedItems.length > 0 && (
-                    <div className="flex items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
                       <span>
                         <span className="font-semibold">
                           {selectedItems.length}
@@ -801,6 +833,29 @@ export default function ReimbursementAdminPage() {
                           {formatCurrency(selectedTotal)}
                         </span>
                       </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={exporting}
+                        onClick={handleExportExcel}
+                        className={`h-8 gap-1.5 ${primaryButton}`}
+                      >
+                        {exporting ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <FileSpreadsheet className="h-4 w-4" />
+                        )}
+                        Export Excel
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handlePrintForm}
+                        className="h-8 gap-1.5 bg-white"
+                      >
+                        <Printer className="h-4 w-4" /> Print / PDF
+                      </Button>
                       <button
                         type="button"
                         onClick={() => setSelectedIds(new Set())}

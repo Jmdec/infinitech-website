@@ -163,11 +163,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: "Invalid request." }, { status: 422 });
   }
 
-  // Load the saved record (the caller's token first, then the service token).
-  const tokens = [token];
+  // Load the saved record. The reimbursements routes in Laravel sit behind the
+  // service.token middleware, so the SERVICE token goes first (the admin cookie
+  // is only good for /api/admin/session). Same env var as the logs proxy.
+  const tokens: string[] = [];
   if (process.env.LARAVEL_SERVICE_TOKEN) {
     tokens.push(process.env.LARAVEL_SERVICE_TOKEN);
   }
+  tokens.push(token);
   const record: any = await loadRecord(requestId, tokens);
 
   if (!record) {
