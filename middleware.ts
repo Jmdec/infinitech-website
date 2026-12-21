@@ -248,13 +248,13 @@ const pageDirectories: Record<string, string> = {
   chequeVoucher: "cheque_voucher",
   "employee-attendance": "employee_attendance",
   "my-attendance": "my_attendance",
-
 };
 const adminApiDirectories: Record<string, string> = {
   analytics: "system_audit_logs",
   attendance: "ojt_attendance",
   tardiness: "tardiness",
   timekeeping: "timekeeping",
+  "attendance-punches": "timekeeping",
   "blog-posts": "blog",
   clearance: "clearance_form",
   "clearance-template": "clearance_form",
