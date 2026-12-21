@@ -8,13 +8,28 @@
 // components/ui, the types file (lib/reimbursement-types.ts) and
 // components/reimbursement-logs.tsx.
 //
-// Tick the checkboxes, then use "Export Excel" or "Print / PDF" to get the
-// checked rows as a Liquidation Form (lib/liquidation-export.ts, needs `npm i exceljs`).
+// Tick the checkboxes, then:
+//   - "Approve all" / "Reject all"  -> bulk decision on the selected PENDING rows
+//   - "Release all"                 -> ONE proof of release for the selected APPROVED rows
+//   - "Export Excel" / "Print / PDF"-> Liquidation Form (lib/liquidation-export.ts, needs `npm i exceljs`)
+//
+// Rows released together share a `release_group_id`, so the table shows them
+// side by side under one group header with the shared proof.
 //
 // After a successful approve/reject, the EMPLOYEE is notified by email through
 // /api/admin/reimbursements/decision-notify.
+//
+// NOTE: add `release_group_id?: string | null;` to the Reimbursement type in
+// lib/reimbursement-types.ts.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowUpDown,
   Check,
@@ -93,6 +108,44 @@ function adminFetch(input: RequestInfo | URL, init?: RequestInit) {
   if (token) headers.set("Authorization", `Bearer ${token}`);
   return fetch(input, { ...init, headers });
 }
+
+function newGroupId() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+  return `grp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// A request belongs to a "released together" group only when it is released
+// AND carries a group id.
+const groupKeyOf = (r: Reimbursement) =>
+  r.released_at && r.release_group_id ? r.release_group_id : null;
+
+// Puts rows of the same group next to each other (at the position of the
+// first member) while keeping the existing order of everything else.
+function clusterByGroup(rows: Reimbursement[]) {
+  const groups = new Map<string, Reimbursement[]>();
+  rows.forEach((r) => {
+    const k = groupKeyOf(r);
+    if (k) groups.set(k, [...(groups.get(k) ?? []), r]);
+  });
+  const placed = new Set<string>();
+  const out: Reimbursement[] = [];
+  rows.forEach((r) => {
+    const k = groupKeyOf(r);
+    if (!k) {
+      out.push(r);
+      return;
+    }
+    if (placed.has(k)) return;
+    placed.add(k);
+    out.push(...groups.get(k)!);
+  });
+  return out;
+}
+
+const sumAmount = (rows: Reimbursement[]) =>
+  rows.reduce((sum, r) => sum + Number(r.amount), 0);
 
 type StatusFilter = "all" | ReimbursementStatus;
 type SortKey = "employee_name" | "expense_date" | "amount";
@@ -258,6 +311,31 @@ function Detail({
   );
 }
 
+// Thumbnails of the proof shared by a released group.
+function SharedProofThumbs({ urls }: { urls: string[] }) {
+  if (urls.length === 0) return null;
+  return (
+    <div className="flex gap-1">
+      {urls.map((url, i) => (
+        <a
+          key={`${url}-${i}`}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block h-8 w-8 overflow-hidden rounded border border-sky-200 bg-white"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={url}
+            alt={`Shared proof ${i + 1}`}
+            className="h-full w-full object-cover"
+          />
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function RowActions({
   item,
   busy,
@@ -372,8 +450,17 @@ export default function ReimbursementAdminPage() {
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Release (proof of release is required)
-  const [releasing, setReleasing] = useState<Reimbursement | null>(null);
+  // Bulk approve / reject (snapshot of the targets so the modal stays stable
+  // while the list updates underneath it)
+  const [bulkDecision, setBulkDecision] = useState<{
+    action: DecisionAction;
+    items: Reimbursement[];
+  } | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  // Release (proof of release is required). One or many requests share the
+  // same uploaded proof.
+  const [releasing, setReleasing] = useState<Reimbursement[] | null>(null);
   const [releaseFiles, setReleaseFiles] = useState<File[]>([]);
   const [releaseBusy, setReleaseBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -412,7 +499,7 @@ export default function ReimbursementAdminPage() {
     void load();
   }, [load]);
 
-  /* ── filter, sort, paginate ── */
+  /* ── filter, sort, cluster, paginate ── */
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const rows = all.filter((r) => {
@@ -425,8 +512,8 @@ export default function ReimbursementAdminPage() {
         getPurposeDisplay(r).toLowerCase().includes(q)
       );
     });
-    if (!sort) return rows;
-    return [...rows].sort((a, b) => {
+    if (!sort) return clusterByGroup(rows);
+    const sorted = [...rows].sort((a, b) => {
       const av = a[sort.key];
       const bv = b[sort.key];
       const cmp =
@@ -435,7 +522,18 @@ export default function ReimbursementAdminPage() {
           : String(av).localeCompare(String(bv));
       return sort.dir === "asc" ? cmp : -cmp;
     });
+    return clusterByGroup(sorted);
   }, [all, search, statusFilter, sort]);
+
+  // groupId -> every (filtered) member, used for the group header totals.
+  const groupMembers = useMemo(() => {
+    const map = new Map<string, Reimbursement[]>();
+    filtered.forEach((r) => {
+      const k = groupKeyOf(r);
+      if (k) map.set(k, [...(map.get(k) ?? []), r]);
+    });
+    return map;
+  }, [filtered]);
 
   const lastPage = showAll
     ? 1
@@ -473,11 +571,14 @@ export default function ReimbursementAdminPage() {
     () => all.filter((r) => selectedIds.has(r.id)),
     [all, selectedIds],
   );
-  const selectedTotal = selectedItems.reduce(
-    (sum, r) => sum + Number(r.amount),
-    0,
-  );
+  const selectedTotal = sumAmount(selectedItems);
   const pageSelected = pageItems.filter((r) => selectedIds.has(r.id)).length;
+
+  // What the bulk buttons can act on, out of the checked rows.
+  const selectedPending = selectedItems.filter((r) => r.status === "pending");
+  const selectedReleasable = selectedItems.filter(
+    (r) => r.status === "approved" && !r.released_at,
+  );
 
   const toggleSelect = (id: string) =>
     setSelectedIds((prev) => {
@@ -517,7 +618,23 @@ export default function ReimbursementAdminPage() {
     }
   };
 
-  /* ── actions ── */
+  // Same as above but silent (used by bulk actions, which show one summary toast).
+  const notifyDecisionQuiet = async (id: string) => {
+    try {
+      await readJson(
+        await adminFetch(DECISION_NOTIFY_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id }),
+        }),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /* ── single approve / reject ── */
   const openDecision = (item: Reimbursement, action: DecisionAction) => {
     setViewing(null);
     setRemarks("");
@@ -554,10 +671,86 @@ export default function ReimbursementAdminPage() {
     }
   };
 
-  const openRelease = (item: Reimbursement) => {
+  /* ── bulk approve / reject ── */
+  const openBulkDecision = (action: DecisionAction) => {
+    if (selectedPending.length === 0) return;
+    setRemarks("");
+    setBulkDecision({ action, items: selectedPending });
+  };
+
+  const closeBulkDecision = () => {
+    if (bulkBusy) return;
+    setBulkDecision(null);
+    setRemarks("");
+  };
+
+  const submitBulkDecision = async () => {
+    if (!bulkDecision) return;
+    const { action, items } = bulkDecision;
+    const note = remarks.trim();
+    setBulkBusy(true);
+
+    try {
+      const results = await Promise.allSettled(
+        items.map(async (item) =>
+          readJson<Reimbursement>(
+            await adminFetch(`${API_BASE}/${item.id}/status`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                status: action,
+                admin_remarks: note || null,
+              }),
+            }),
+          ),
+        ),
+      );
+
+      const updatedList = results.flatMap((r) =>
+        r.status === "fulfilled" ? [r.value] : [],
+      );
+      const byId = new Map(updatedList.map((u) => [u.id, u]));
+      setAll((prev) => prev.map((r) => byId.get(r.id) ?? r));
+
+      const failed = items.length - updatedList.length;
+      if (updatedList.length) {
+        toast.success(`${updatedList.length} request(s) ${action}.`);
+      }
+      if (failed) toast.error(`${failed} request(s) failed to update.`);
+
+      // Emails: one summary toast instead of one per request.
+      const mailResults = await Promise.all(
+        updatedList.map((u) => notifyDecisionQuiet(u.id)),
+      );
+      const mailFailed = mailResults.filter((ok) => !ok).length;
+      if (mailFailed) {
+        toast(`Status saved, but ${mailFailed} email(s) couldn't be sent.`, {
+          icon: "⚠️",
+        });
+      } else if (updatedList.length) {
+        toast.success("Employees notified by email.");
+      }
+
+      // Keep the failed ones checked so they can be retried.
+      const succeeded = new Set(updatedList.map((u) => u.id));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        succeeded.forEach((id) => next.delete(id));
+        return next;
+      });
+    } finally {
+      setBulkBusy(false);
+      setBulkDecision(null);
+      setRemarks("");
+    }
+  };
+
+  /* ── release (single or bulk, one shared proof) ── */
+  const openRelease = (items: Reimbursement[]) => {
+    if (items.length === 0) return;
     setViewing(null);
     setReleaseFiles([]);
-    setReleasing(item);
+    setReleasing(items);
   };
 
   const closeRelease = () => {
@@ -567,33 +760,58 @@ export default function ReimbursementAdminPage() {
   };
 
   const submitRelease = async () => {
-    if (!releasing) return;
+    if (!releasing || releasing.length === 0) return;
     if (releaseFiles.length === 0) {
       toast.error("Proof of release is required.");
       return;
     }
-    const item = releasing;
+    const targets = releasing;
+    // One group id so the table knows these requests share the same proof.
+    const groupId = targets.length > 1 ? newGroupId() : null;
     setReleaseBusy(true);
+
     try {
-      const form = new FormData();
-      releaseFiles.forEach((f) => form.append("release_proof[]", f));
-      // No Content-Type header: the browser sets the multipart boundary.
-      const updated = await readJson<Reimbursement>(
-        await adminFetch(`${API_BASE}/${item.id}/release`, {
-          method: "POST",
-          body: form,
+      const results = await Promise.allSettled(
+        targets.map(async (item) => {
+          const form = new FormData();
+          releaseFiles.forEach((f) => form.append("release_proof[]", f));
+          if (groupId) form.append("release_group_id", groupId);
+          // No Content-Type header: the browser sets the multipart boundary.
+          return readJson<Reimbursement>(
+            await adminFetch(`${API_BASE}/${item.id}/release`, {
+              method: "POST",
+              body: form,
+            }),
+          );
         }),
       );
-      setAll((prev) => prev.map((r) => (r.id === item.id ? updated : r)));
-      toast.success(`${item.id} released.`);
-      setReleasing(null);
-      setReleaseFiles([]);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Couldn't mark as released.",
+
+      const updatedList = results.flatMap((r) =>
+        r.status === "fulfilled" ? [r.value] : [],
       );
+      const byId = new Map(updatedList.map((u) => [u.id, u]));
+      setAll((prev) => prev.map((r) => byId.get(r.id) ?? r));
+
+      const failed = targets.length - updatedList.length;
+      if (updatedList.length) {
+        toast.success(
+          updatedList.length === 1
+            ? `${updatedList[0].id} released.`
+            : `${updatedList.length} requests released.`,
+        );
+      }
+      if (failed) toast.error(`${failed} request(s) failed to release.`);
+
+      const succeeded = new Set(updatedList.map((u) => u.id));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        succeeded.forEach((id) => next.delete(id));
+        return next;
+      });
     } finally {
       setReleaseBusy(false);
+      setReleasing(null);
+      setReleaseFiles([]);
     }
   };
 
@@ -687,6 +905,13 @@ export default function ReimbursementAdminPage() {
   const personalDetailEntries = viewing
     ? PERSONAL_ORDER.filter((type) => viewing.personal_details?.[type])
     : [];
+
+  // Description of the release modal (single vs. shared proof).
+  const releaseDescription = releasing
+    ? releasing.length === 1
+      ? `${releasing[0].employee_name} · ${formatCurrency(Number(releasing[0].amount))}`
+      : `${releasing.length} requests · ${formatCurrency(sumAmount(releasing))}`
+    : "";
 
   return (
     <section className="mx-auto max-w-[1400px] space-y-5 p-1 sm:p-2">
@@ -833,6 +1058,42 @@ export default function ReimbursementAdminPage() {
                           {formatCurrency(selectedTotal)}
                         </span>
                       </span>
+
+                      {selectedPending.length > 0 && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openBulkDecision("approved")}
+                            className="h-8 gap-1.5 bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
+                          >
+                            <Check className="h-4 w-4" /> Approve all (
+                            {selectedPending.length})
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openBulkDecision("rejected")}
+                            className="h-8 gap-1.5 bg-white text-rose-700"
+                          >
+                            <X className="h-4 w-4" /> Reject all (
+                            {selectedPending.length})
+                          </Button>
+                        </>
+                      )}
+                      {selectedReleasable.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => openRelease(selectedReleasable)}
+                          className={`h-8 gap-1.5 ${primaryButton}`}
+                        >
+                          <HandCoins className="h-4 w-4" /> Release all (
+                          {selectedReleasable.length})
+                        </Button>
+                      )}
+
                       <Button
                         type="button"
                         size="sm"
@@ -926,64 +1187,101 @@ export default function ReimbursementAdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {pageItems.map((r) => (
-                      <tr
-                        key={r.id}
-                        className={
-                          selectedIds.has(r.id)
-                            ? "bg-blue-50/60"
-                            : "hover:bg-slate-50"
-                        }
-                      >
-                        <td className="px-4 py-3 align-top">
-                          <SelectBox
-                            label={`Select ${r.employee_name}`}
-                            checked={selectedIds.has(r.id)}
-                            onChange={() => toggleSelect(r.id)}
-                          />
-                        </td>
-                        <td className="px-4 py-3 align-top">
-                          <div className="whitespace-nowrap font-medium text-slate-900">
-                            {r.employee_name}
-                          </div>
-                          <div className="whitespace-nowrap text-xs text-slate-500">
-                            {r.email}
-                          </div>
-                          <div className="text-xs text-slate-400">{r.id}</div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 align-top text-slate-700">
-                          {formatDate(r.expense_date)}
-                        </td>
-                        <td className="max-w-[420px] px-4 py-3 align-top leading-snug text-slate-700">
-                          {getPurposeDisplay(r)}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 align-top font-medium text-slate-900">
-                          {formatCurrency(Number(r.amount))}
-                        </td>
-                        <td className="px-4 py-3 align-top">
-                          <span className="inline-flex items-center gap-1 text-slate-600">
-                            <Paperclip className="h-3.5 w-3.5 text-slate-400" />
-                            {r.proof?.length ?? 0}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 align-top">
-                          <StatusBadge
-                            status={r.status}
-                            released={!!r.released_at}
-                          />
-                        </td>
-                        <td className="px-4 py-3 align-top">
-                          <RowActions
-                            item={r}
-                            busy={busy}
-                            onView={() => setViewing(r)}
-                            onDecide={(action) => openDecision(r, action)}
-                            onRelease={() => openRelease(r)}
-                            onDelete={() => setToDelete(r)}
-                          />
-                        </td>
-                      </tr>
-                    ))}
+                    {pageItems.map((r, idx) => {
+                      const key = groupKeyOf(r);
+                      const prevKey =
+                        idx > 0 ? groupKeyOf(pageItems[idx - 1]) : null;
+                      const isGroupStart = !!key && key !== prevKey;
+                      const members = key ? (groupMembers.get(key) ?? []) : [];
+
+                      return (
+                        <Fragment key={r.id}>
+                          {isGroupStart && (
+                            <tr className="bg-sky-50">
+                              <td
+                                colSpan={8}
+                                className="border-l-4 border-sky-400 px-4 py-2"
+                              >
+                                <div className="flex flex-wrap items-center gap-3 text-xs text-sky-900">
+                                  <span className="font-semibold">
+                                    Released together · {members.length}{" "}
+                                    requests ·{" "}
+                                    {formatCurrency(sumAmount(members))}
+                                  </span>
+                                  <span className="text-sky-700">
+                                    {formatDate(r.released_at!)}
+                                  </span>
+                                  <SharedProofThumbs
+                                    urls={r.release_proof ?? []}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                          <tr
+                            className={
+                              selectedIds.has(r.id)
+                                ? "bg-blue-50/60"
+                                : "hover:bg-slate-50"
+                            }
+                          >
+                            <td
+                              className={`px-4 py-3 align-top ${
+                                key ? "border-l-4 border-sky-400" : ""
+                              }`}
+                            >
+                              <SelectBox
+                                label={`Select ${r.employee_name}`}
+                                checked={selectedIds.has(r.id)}
+                                onChange={() => toggleSelect(r.id)}
+                              />
+                            </td>
+                            <td className="px-4 py-3 align-top">
+                              <div className="whitespace-nowrap font-medium text-slate-900">
+                                {r.employee_name}
+                              </div>
+                              <div className="whitespace-nowrap text-xs text-slate-500">
+                                {r.email}
+                              </div>
+                              <div className="text-xs text-slate-400">
+                                {r.id}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 align-top text-slate-700">
+                              {formatDate(r.expense_date)}
+                            </td>
+                            <td className="max-w-[420px] px-4 py-3 align-top leading-snug text-slate-700">
+                              {getPurposeDisplay(r)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3 align-top font-medium text-slate-900">
+                              {formatCurrency(Number(r.amount))}
+                            </td>
+                            <td className="px-4 py-3 align-top">
+                              <span className="inline-flex items-center gap-1 text-slate-600">
+                                <Paperclip className="h-3.5 w-3.5 text-slate-400" />
+                                {r.proof?.length ?? 0}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 align-top">
+                              <StatusBadge
+                                status={r.status}
+                                released={!!r.released_at}
+                              />
+                            </td>
+                            <td className="px-4 py-3 align-top">
+                              <RowActions
+                                item={r}
+                                busy={busy}
+                                onView={() => setViewing(r)}
+                                onDecide={(action) => openDecision(r, action)}
+                                onRelease={() => openRelease([r])}
+                                onDelete={() => setToDelete(r)}
+                              />
+                            </td>
+                          </tr>
+                        </Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -996,67 +1294,89 @@ export default function ReimbursementAdminPage() {
 
             {/* Mobile cards */}
             <div className="space-y-3 lg:hidden">
-              {pageItems.map((r) => (
-                <Card
-                  key={r.id}
-                  className={`space-y-3 rounded-2xl border bg-white p-4 shadow-sm ${
-                    selectedIds.has(r.id)
-                      ? "border-blue-500 ring-1 ring-blue-500"
-                      : "border-slate-200"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-900">
-                        {r.employee_name}
+              {pageItems.map((r, idx) => {
+                const key = groupKeyOf(r);
+                const prevKey = idx > 0 ? groupKeyOf(pageItems[idx - 1]) : null;
+                const isGroupStart = !!key && key !== prevKey;
+                const members = key ? (groupMembers.get(key) ?? []) : [];
+
+                return (
+                  <Fragment key={r.id}>
+                    {isGroupStart && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                        <span className="font-semibold">
+                          Released together · {members.length} requests ·{" "}
+                          {formatCurrency(sumAmount(members))}
+                        </span>
+                        <SharedProofThumbs urls={r.release_proof ?? []} />
+                      </div>
+                    )}
+                    <Card
+                      className={`space-y-3 rounded-2xl border bg-white p-4 shadow-sm ${
+                        selectedIds.has(r.id)
+                          ? "border-blue-500 ring-1 ring-blue-500"
+                          : "border-slate-200"
+                      } ${key ? "border-l-4 border-l-sky-400" : ""}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-900">
+                            {r.employee_name}
+                          </p>
+                          <p className="truncate text-sm text-slate-500">
+                            {r.email}
+                          </p>
+                          <p className="text-xs text-slate-400">{r.id}</p>
+                        </div>
+                        <div className="flex flex-col items-end gap-2">
+                          <StatusBadge
+                            status={r.status}
+                            released={!!r.released_at}
+                          />
+                          {key && (
+                            <span className="text-[10px] font-medium text-sky-700">
+                              Shared proof
+                            </span>
+                          )}
+                          <SelectBox
+                            label={`Select ${r.employee_name}`}
+                            checked={selectedIds.has(r.id)}
+                            onChange={() => toggleSelect(r.id)}
+                          />
+                        </div>
+                      </div>
+                      <p className="text-sm leading-snug text-slate-700">
+                        {getPurposeDisplay(r)}
                       </p>
-                      <p className="truncate text-sm text-slate-500">
-                        {r.email}
-                      </p>
-                      <p className="text-xs text-slate-400">{r.id}</p>
-                    </div>
-                    <div className="flex flex-col items-end gap-2">
-                      <StatusBadge
-                        status={r.status}
-                        released={!!r.released_at}
-                      />
-                      <SelectBox
-                        label={`Select ${r.employee_name}`}
-                        checked={selectedIds.has(r.id)}
-                        onChange={() => toggleSelect(r.id)}
-                      />
-                    </div>
-                  </div>
-                  <p className="text-sm leading-snug text-slate-700">
-                    {getPurposeDisplay(r)}
-                  </p>
-                  <div className="grid grid-cols-2 gap-3 text-sm">
-                    <div>
-                      <p className="text-xs text-slate-500">Amount</p>
-                      <p className="text-base font-semibold text-slate-900">
-                        {formatCurrency(Number(r.amount))}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Date</p>
-                      <p className="font-medium text-slate-900">
-                        {formatDate(r.expense_date)}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="border-t border-slate-100 pt-3">
-                    <RowActions
-                      item={r}
-                      busy={busy}
-                      withLabels
-                      onView={() => setViewing(r)}
-                      onDecide={(action) => openDecision(r, action)}
-                      onRelease={() => openRelease(r)}
-                      onDelete={() => setToDelete(r)}
-                    />
-                  </div>
-                </Card>
-              ))}
+                      <div className="grid grid-cols-2 gap-3 text-sm">
+                        <div>
+                          <p className="text-xs text-slate-500">Amount</p>
+                          <p className="text-base font-semibold text-slate-900">
+                            {formatCurrency(Number(r.amount))}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-slate-500">Date</p>
+                          <p className="font-medium text-slate-900">
+                            {formatDate(r.expense_date)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="border-t border-slate-100 pt-3">
+                        <RowActions
+                          item={r}
+                          busy={busy}
+                          withLabels
+                          onView={() => setViewing(r)}
+                          onDecide={(action) => openDecision(r, action)}
+                          onRelease={() => openRelease([r])}
+                          onDelete={() => setToDelete(r)}
+                        />
+                      </div>
+                    </Card>
+                  </Fragment>
+                );
+              })}
               {pageItems.length === 0 && (
                 <Card className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 shadow-sm">
                   {loading ? "Loading…" : emptyMessage}
@@ -1139,7 +1459,7 @@ export default function ReimbursementAdminPage() {
             <Button
               type="button"
               className={primaryButton}
-              onClick={() => openRelease(viewing)}
+              onClick={() => openRelease([viewing])}
             >
               <HandCoins className="mr-1.5 h-4 w-4" /> Release
             </Button>
@@ -1259,6 +1579,10 @@ export default function ReimbursementAdminPage() {
               <div>
                 <p className="mb-2 text-xs text-slate-500">
                   Proof of release · {formatDate(viewing.released_at)}
+                  {groupKeyOf(viewing) &&
+                    ` · shared with ${
+                      (groupMembers.get(groupKeyOf(viewing)!)?.length ?? 1) - 1
+                    } other request(s)`}
                 </p>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {(viewing.release_proof ?? []).map((url, i) => (
@@ -1284,7 +1608,7 @@ export default function ReimbursementAdminPage() {
         )}
       </Modal>
 
-      {/* Approve / reject with remarks */}
+      {/* Approve / reject (single) with remarks */}
       <Modal
         open={!!decision}
         onClose={() => setDecision(null)}
@@ -1341,16 +1665,91 @@ export default function ReimbursementAdminPage() {
         </p>
       </Modal>
 
-      {/* Release: proof of release is required */}
+      {/* Approve all / reject all */}
+      <Modal
+        open={!!bulkDecision}
+        onClose={closeBulkDecision}
+        title={
+          bulkDecision
+            ? `${bulkDecision.action === "approved" ? "Approve" : "Reject"} ${bulkDecision.items.length} request(s)`
+            : ""
+        }
+        description={
+          bulkDecision
+            ? `Total: ${formatCurrency(sumAmount(bulkDecision.items))}`
+            : ""
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={bulkBusy}
+              onClick={closeBulkDecision}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={bulkBusy}
+              onClick={submitBulkDecision}
+              className={
+                bulkDecision?.action === "approved"
+                  ? "bg-emerald-600 font-semibold text-white hover:bg-emerald-700"
+                  : "bg-rose-600 font-semibold text-white hover:bg-rose-700"
+              }
+            >
+              {bulkBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {bulkDecision?.action === "approved"
+                ? "Yes, approve all"
+                : "Yes, reject all"}
+            </Button>
+          </>
+        }
+      >
+        {bulkDecision && (
+          <>
+            <ul className="mb-3 max-h-32 space-y-0.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
+              {bulkDecision.items.map((r) => (
+                <li key={r.id}>
+                  {r.id} · {r.employee_name} ·{" "}
+                  {formatCurrency(Number(r.amount))}
+                </li>
+              ))}
+            </ul>
+            <label className="block space-y-1.5 text-sm font-medium text-slate-800">
+              <span>Remarks (optional, applies to all)</span>
+              <textarea
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                rows={3}
+                disabled={bulkBusy}
+                placeholder={
+                  bulkDecision.action === "approved"
+                    ? "e.g. Approved, will be released with the next payroll."
+                    : "e.g. Missing official receipt, please resubmit with proof."
+                }
+                className="w-full rounded-md border border-input bg-white px-3 py-2 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-cyan-600"
+              />
+            </label>
+            <p className="mt-2 text-xs text-slate-500">
+              Each employee will get an email with this decision
+              {remarks.trim() ? " and your remarks" : ""}.
+            </p>
+          </>
+        )}
+      </Modal>
+
+      {/* Release: proof of release is required (one proof for all selected) */}
       <Modal
         open={!!releasing}
         onClose={closeRelease}
-        title="Release reimbursement"
-        description={
-          releasing
-            ? `${releasing.employee_name} · ${formatCurrency(Number(releasing.amount))}`
-            : ""
+        title={
+          releasing && releasing.length > 1
+            ? `Release ${releasing.length} reimbursements`
+            : "Release reimbursement"
         }
+        description={releaseDescription}
         footer={
           <>
             <Button
@@ -1368,12 +1767,31 @@ export default function ReimbursementAdminPage() {
               className={primaryButton}
             >
               {releaseBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Mark as released
+              {releasing && releasing.length > 1
+                ? "Mark all as released"
+                : "Mark as released"}
             </Button>
           </>
         }
       >
         <div className="space-y-3">
+          {releasing && releasing.length > 1 && (
+            <>
+              <ul className="max-h-28 space-y-0.5 overflow-y-auto rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
+                {releasing.map((r) => (
+                  <li key={r.id}>
+                    {r.id} · {r.employee_name} ·{" "}
+                    {formatCurrency(Number(r.amount))}
+                  </li>
+                ))}
+              </ul>
+              <p className="rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                The same proof of release will be used for all{" "}
+                {releasing.length} requests, and they will be grouped together
+                in the table.
+              </p>
+            </>
+          )}
           <p className="text-sm font-medium text-slate-800">
             Proof of release <span className="text-rose-600">*</span>
           </p>
@@ -1412,6 +1830,7 @@ export default function ReimbursementAdminPage() {
                   <button
                     type="button"
                     aria-label="Remove"
+                    disabled={releaseBusy}
                     onClick={() =>
                       setReleaseFiles((prev) => prev.filter((_, x) => x !== i))
                     }

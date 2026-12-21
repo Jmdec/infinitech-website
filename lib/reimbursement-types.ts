@@ -63,6 +63,7 @@ export interface Reimbursement {
   // Set when the money has been released (only possible once approved).
   released_at?: string | null;
   release_proof?: string[];
+  release_group_id?: string | null;
   created_at: string;
 }
 
@@ -318,6 +319,7 @@ export type ReimbursementFormValues = Omit<
   | "admin_remarks"
   | "released_at"
   | "release_proof"
+  | "release_group_id"
 >;
 
 export const EMPTY_FORM: ReimbursementFormValues = {
