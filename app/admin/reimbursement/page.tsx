@@ -121,6 +121,55 @@ function newGroupId() {
 const groupKeyOf = (r: Reimbursement) =>
   r.released_at && r.release_group_id ? r.release_group_id : null;
 
+// Each group gets its own color so neighbouring groups don't blend together.
+// Full class names on purpose (Tailwind can't see dynamically built ones).
+const GROUP_COLORS = [
+  {
+    row: "bg-sky-50",
+    header: "bg-sky-100",
+    border: "border-sky-500",
+    text: "text-sky-900",
+    pill: "bg-sky-500",
+  },
+  {
+    row: "bg-violet-50",
+    header: "bg-violet-100",
+    border: "border-violet-500",
+    text: "text-violet-900",
+    pill: "bg-violet-500",
+  },
+  {
+    row: "bg-emerald-50",
+    header: "bg-emerald-100",
+    border: "border-emerald-500",
+    text: "text-emerald-900",
+    pill: "bg-emerald-500",
+  },
+  {
+    row: "bg-amber-50",
+    header: "bg-amber-100",
+    border: "border-amber-500",
+    text: "text-amber-900",
+    pill: "bg-amber-500",
+  },
+  {
+    row: "bg-rose-50",
+    header: "bg-rose-100",
+    border: "border-rose-500",
+    text: "text-rose-900",
+    pill: "bg-rose-500",
+  },
+  {
+    row: "bg-teal-50",
+    header: "bg-teal-100",
+    border: "border-teal-500",
+    text: "text-teal-900",
+    pill: "bg-teal-500",
+  },
+];
+
+const groupLabel = (i: number) => `Group ${String.fromCharCode(65 + (i % 26))}`;
+
 // Puts rows of the same group next to each other (at the position of the
 // first member) while keeping the existing order of everything else.
 function clusterByGroup(rows: Reimbursement[]) {
@@ -531,6 +580,17 @@ export default function ReimbursementAdminPage() {
     filtered.forEach((r) => {
       const k = groupKeyOf(r);
       if (k) map.set(k, [...(map.get(k) ?? []), r]);
+    });
+    return map;
+  }, [filtered]);
+
+  // groupId -> index (order of first appearance), so a group keeps its color
+  // and letter across pages.
+  const groupIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    filtered.forEach((r) => {
+      const k = groupKeyOf(r);
+      if (k && !map.has(k)) map.set(k, map.size);
     });
     return map;
   }, [filtered]);
@@ -1193,22 +1253,31 @@ export default function ReimbursementAdminPage() {
                         idx > 0 ? groupKeyOf(pageItems[idx - 1]) : null;
                       const isGroupStart = !!key && key !== prevKey;
                       const members = key ? (groupMembers.get(key) ?? []) : [];
+                      const gi = key ? (groupIndex.get(key) ?? 0) : 0;
+                      const c = GROUP_COLORS[gi % GROUP_COLORS.length];
 
                       return (
                         <Fragment key={r.id}>
                           {isGroupStart && (
-                            <tr className="bg-sky-50">
+                            <tr className={c.header}>
                               <td
                                 colSpan={8}
-                                className="border-l-4 border-sky-400 px-4 py-2"
+                                className={`border-l-4 ${c.border} px-4 py-2`}
                               >
-                                <div className="flex flex-wrap items-center gap-3 text-xs text-sky-900">
+                                <div
+                                  className={`flex flex-wrap items-center gap-3 text-xs ${c.text}`}
+                                >
+                                  <span
+                                    className={`rounded px-2 py-0.5 font-bold text-white ${c.pill}`}
+                                  >
+                                    {groupLabel(gi)}
+                                  </span>
                                   <span className="font-semibold">
                                     Released together · {members.length}{" "}
                                     requests ·{" "}
                                     {formatCurrency(sumAmount(members))}
                                   </span>
-                                  <span className="text-sky-700">
+                                  <span className="opacity-80">
                                     {formatDate(r.released_at!)}
                                   </span>
                                   <SharedProofThumbs
@@ -1221,13 +1290,15 @@ export default function ReimbursementAdminPage() {
                           <tr
                             className={
                               selectedIds.has(r.id)
-                                ? "bg-blue-50/60"
-                                : "hover:bg-slate-50"
+                                ? "bg-blue-100/70"
+                                : key
+                                  ? `${c.row} hover:brightness-95`
+                                  : "hover:bg-slate-50"
                             }
                           >
                             <td
                               className={`px-4 py-3 align-top ${
-                                key ? "border-l-4 border-sky-400" : ""
+                                key ? `border-l-4 ${c.border}` : ""
                               }`}
                             >
                               <SelectBox
@@ -1263,10 +1334,19 @@ export default function ReimbursementAdminPage() {
                               </span>
                             </td>
                             <td className="px-4 py-3 align-top">
-                              <StatusBadge
-                                status={r.status}
-                                released={!!r.released_at}
-                              />
+                              <div className="flex flex-col items-start gap-1">
+                                <StatusBadge
+                                  status={r.status}
+                                  released={!!r.released_at}
+                                />
+                                {key && (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${c.pill}`}
+                                  >
+                                    {groupLabel(gi)}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-4 py-3 align-top">
                               <RowActions
@@ -1299,24 +1379,35 @@ export default function ReimbursementAdminPage() {
                 const prevKey = idx > 0 ? groupKeyOf(pageItems[idx - 1]) : null;
                 const isGroupStart = !!key && key !== prevKey;
                 const members = key ? (groupMembers.get(key) ?? []) : [];
+                const gi = key ? (groupIndex.get(key) ?? 0) : 0;
+                const c = GROUP_COLORS[gi % GROUP_COLORS.length];
 
                 return (
                   <Fragment key={r.id}>
                     {isGroupStart && (
-                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                      <div
+                        className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs ${c.header} ${c.text} ${c.border}`}
+                      >
+                        <span
+                          className={`rounded px-2 py-0.5 font-bold text-white ${c.pill}`}
+                        >
+                          {groupLabel(gi)}
+                        </span>
                         <span className="font-semibold">
-                          Released together · {members.length} requests ·{" "}
+                          {members.length} requests ·{" "}
                           {formatCurrency(sumAmount(members))}
                         </span>
                         <SharedProofThumbs urls={r.release_proof ?? []} />
                       </div>
                     )}
                     <Card
-                      className={`space-y-3 rounded-2xl border bg-white p-4 shadow-sm ${
+                      className={`space-y-3 rounded-2xl border p-4 shadow-sm ${
                         selectedIds.has(r.id)
-                          ? "border-blue-500 ring-1 ring-blue-500"
-                          : "border-slate-200"
-                      } ${key ? "border-l-4 border-l-sky-400" : ""}`}
+                          ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500"
+                          : key
+                            ? `${c.row} border-l-4 ${c.border}`
+                            : "border-slate-200 bg-white"
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -1334,8 +1425,10 @@ export default function ReimbursementAdminPage() {
                             released={!!r.released_at}
                           />
                           {key && (
-                            <span className="text-[10px] font-medium text-sky-700">
-                              Shared proof
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${c.pill}`}
+                            >
+                              {groupLabel(gi)}
                             </span>
                           )}
                           <SelectBox
