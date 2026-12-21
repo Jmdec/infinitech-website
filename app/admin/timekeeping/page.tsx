@@ -48,6 +48,9 @@ const SUBMIT_URL = "/api/admin/timekeeping";
 // GET /<id>/proof            -> proof file of one request
 // PATCH /<id> {status}       -> HR sets "Approved" / "Rejected"
 const OT_URL = "/api/admin/overtime-requests";
+// Punches galing sa offline Attendance system (na-export na sa database).
+// GET ?start_date=&end_date= -> [{ employee_number, date, time_in, time_out }]
+const ATTENDANCE_URL = "/api/admin/attendance-punches";
 const DEFAULT_OFFICIAL_START = "08:00";
 const DEFAULT_OFFICIAL_END = "17:00";
 const DEFAULT_GRACE_MINS = 5;
@@ -192,7 +195,8 @@ type LeaveLite = {
 };
 type EmployeeInfo = { name: string; department: string; position: string };
 type Filter = "all" | "missing" | "complete";
-
+// Saan galing ang punches: uploaded biometric file o offline Attendance system.
+type PunchSource = "file" | "attendance";
 type DayRow = {
   key: string;
   employee: string;
@@ -2031,7 +2035,7 @@ export default function TimekeepingPage() {
   const [parsing, setParsing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-
+  const [source, setSource] = useState<PunchSource>("file");
   const [filled, setFilled] = useState<Record<string, true>>({});
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
@@ -2088,8 +2092,9 @@ export default function TimekeepingPage() {
     return map;
   }, [otRequests]);
 
-   const pendingOtCount = otRequests.filter(
-    (r) => r.status === "Pending review" || r.status === "Pending final approval",
+  const pendingOtCount = otRequests.filter(
+    (r) =>
+      r.status === "Pending review" || r.status === "Pending final approval",
   ).length;
 
   // OT that counts for a day: HR's manual entry wins, else the APPROVED request.
@@ -2739,7 +2744,77 @@ export default function TimekeepingPage() {
     },
     [readOnly],
   );
+  // Kumukuha ng punches ng napiling period mula sa offline Attendance system.
+  // Nagiging ParsedFile ito, kaya gumagana na lahat: auto-fill, late, OT, draft, submit.
+  const fetchAttendance = async () => {
+    if (readOnly) return;
+    setParsing(true);
+    try {
+      const res = await readJson<{
+        data: {
+          employee_number: string;
+          date: string;
+          time_in: string | null;
+          time_out: string | null;
+        }[];
+      }>(
+        await adminFetch(
+          `${ATTENDANCE_URL}?start_date=${start}&end_date=${end}`,
+          { cache: "no-store" },
+        ),
+      );
 
+      const fetched: Punches = new Map();
+      let rowsUsed = 0;
+      let minDate = "";
+      let maxDate = "";
+
+      for (const r of res.data ?? []) {
+        const emp = toEmployeeNumber(String(r.employee_number).trim());
+        const date = dateOnly(r.date);
+        const times = [r.time_in, r.time_out]
+          .filter((t): t is string => !!t)
+          .map((t) => t.slice(0, 8));
+        if (!times.length) continue;
+
+        if (!fetched.has(emp)) fetched.set(emp, new Map());
+        fetched.get(emp)!.set(date, times.sort());
+
+        rowsUsed += times.length;
+        if (!minDate || date < minDate) minDate = date;
+        if (!maxDate || date > maxDate) maxDate = date;
+      }
+
+      if (!rowsUsed) {
+        toast.error(
+          `No offline attendance records for ${cutoffLabel(year, month, cutoff)} ${MONTHS[month - 1]} ${year}. Export from the Attendance app first.`,
+        );
+        return;
+      }
+
+      const name = `Offline Attendance ${start} to ${end}`;
+      setParsedFiles((cur) => [
+        ...cur.filter((f) => f.name !== name),
+        {
+          name,
+          punches: fetched,
+          rowsRead: res.data.length,
+          rowsUsed,
+          minDate,
+          maxDate,
+        },
+      ]);
+      toast.success(
+        `Fetched ${rowsUsed.toLocaleString()} punches from the offline Attendance system.`,
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Unable to fetch attendance.",
+      );
+    } finally {
+      setParsing(false);
+    }
+  };
   const removeFile = (name: string) => {
     if (readOnly) return;
     setParsedFiles((cur) => cur.filter((f) => f.name !== name));
@@ -2938,16 +3013,30 @@ export default function TimekeepingPage() {
               </p>
             </div>
           </div>
-          {tab === "timekeeping" && (
-            <Button
-              className="h-11 shrink-0 bg-white px-5 font-semibold text-blue-700 shadow-md hover:bg-blue-50"
-              disabled={readOnly}
-              onClick={() => fileInput.current?.click()}
-            >
-              <Upload className="mr-2 h-4 w-4" />
-              Upload Excel
-            </Button>
-          )}
+          {tab === "timekeeping" &&
+            (source === "attendance" ? (
+              <Button
+                className="h-11 shrink-0 bg-white px-5 font-semibold text-blue-700 shadow-md hover:bg-blue-50"
+                disabled={readOnly || parsing}
+                onClick={() => void fetchAttendance()}
+              >
+                {parsing ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                )}
+                Fetch from Attendance
+              </Button>
+            ) : (
+              <Button
+                className="h-11 shrink-0 bg-white px-5 font-semibold text-blue-700 shadow-md hover:bg-blue-50"
+                disabled={readOnly}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Upload className="mr-2 h-4 w-4" />
+                Upload Excel
+              </Button>
+            ))}
         </div>
       </header>
 
@@ -3115,7 +3204,58 @@ export default function TimekeepingPage() {
                 Biometric file
               </h2>
 
-              {!punches ? (
+              {/* Punch source */}
+              <div className="mb-4 inline-flex overflow-hidden rounded-lg border border-slate-200">
+                {(
+                  [
+                    ["file", "Biometric file"],
+                    ["attendance", "Offline Attendance system"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={source === key}
+                    disabled={readOnly}
+                    onClick={() => setSource(key)}
+                    className={`px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                      source === key
+                        ? "bg-gradient-to-r from-blue-600 to-purple-600 text-white"
+                        : "bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {!punches && source === "attendance" ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-100">
+                    {parsing ? (
+                      <Loader2 className="h-6 w-6 animate-spin text-sky-700" />
+                    ) : (
+                      <RefreshCw className="h-6 w-6 text-sky-700" />
+                    )}
+                  </div>
+                  <p className="text-[15px] font-semibold text-slate-900">
+                    Fetch from the offline Attendance system
+                  </p>
+                  <p className="max-w-md text-sm text-slate-500">
+                    Retrieves the time-in and time-out records for{" "}
+                    {cutoffLabel(year, month, cutoff)} {MONTHS[month - 1]}{" "}
+                    {year} that have already been exported by the Attendance app
+                    (Export to Database). No file upload is required.
+                  </p>
+                  <Button
+                    className="mt-1 bg-[#0e7490] text-white hover:bg-[#0c4a6e]"
+                    disabled={parsing || readOnly}
+                    onClick={() => void fetchAttendance()}
+                  >
+                    Fetch from Attendance
+                  </Button>
+                </div>
+              ) : !punches ? (
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -3176,16 +3316,31 @@ export default function TimekeepingPage() {
                         </p>
                       </div>
                     </div>
-                    <Button
-                      variant="outline"
-                      disabled={parsing || readOnly}
-                      onClick={() => fileInput.current?.click()}
-                    >
-                      {parsing ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : null}
-                      Add another file
-                    </Button>
+                    {source === "attendance" ? (
+                      <Button
+                        variant="outline"
+                        disabled={parsing || readOnly}
+                        onClick={() => void fetchAttendance()}
+                      >
+                        {parsing ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="mr-2 h-4 w-4" />
+                        )}
+                        Refresh from Attendance
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        disabled={parsing || readOnly}
+                        onClick={() => fileInput.current?.click()}
+                      >
+                        {parsing ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : null}
+                        Add another file
+                      </Button>
+                    )}
                   </div>
 
                   {parsedFiles.length > 0 && (
@@ -3511,7 +3666,7 @@ export default function TimekeepingPage() {
                           const req = otByKey.get(r.key);
                           const approvedReq =
                             !ot && req?.status === "Approved" ? req : null;
-                                                  const pendingReq =
+                          const pendingReq =
                             !ot &&
                             (req?.status === "Pending review" ||
                               req?.status === "Pending final approval")
@@ -3637,14 +3792,13 @@ export default function TimekeepingPage() {
                                       </Button>
                                     )}
                                   </span>
-                                                             ) : pendingReq ? (
+                                ) : pendingReq ? (
                                   <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
                                     {fmtDuration(toNum(pendingReq.minutes))} ·{" "}
                                     {pendingReq.status === "Pending review"
                                       ? "Waiting for Supervisor/Manager"
                                       : "Waiting for final approval"}
                                   </span>
-                              
                                 ) : (
                                   <Button
                                     className="h-7 border-cyan-300 px-2 text-cyan-800 hover:bg-cyan-50"
