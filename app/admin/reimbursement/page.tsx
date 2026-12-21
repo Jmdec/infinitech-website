@@ -168,8 +168,6 @@ const GROUP_COLORS = [
   },
 ];
 
-const groupLabel = (i: number) => `Group ${String.fromCharCode(65 + (i % 26))}`;
-
 // Puts rows of the same group next to each other (at the position of the
 // first member) while keeping the existing order of everything else.
 function clusterByGroup(rows: Reimbursement[]) {
@@ -1267,11 +1265,6 @@ export default function ReimbursementAdminPage() {
                                 <div
                                   className={`flex flex-wrap items-center gap-3 text-xs ${c.text}`}
                                 >
-                                  <span
-                                    className={`rounded px-2 py-0.5 font-bold text-white ${c.pill}`}
-                                  >
-                                    {groupLabel(gi)}
-                                  </span>
                                   <span className="font-semibold">
                                     Released together · {members.length}{" "}
                                     requests ·{" "}
@@ -1334,19 +1327,10 @@ export default function ReimbursementAdminPage() {
                               </span>
                             </td>
                             <td className="px-4 py-3 align-top">
-                              <div className="flex flex-col items-start gap-1">
-                                <StatusBadge
-                                  status={r.status}
-                                  released={!!r.released_at}
-                                />
-                                {key && (
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${c.pill}`}
-                                  >
-                                    {groupLabel(gi)}
-                                  </span>
-                                )}
-                              </div>
+                              <StatusBadge
+                                status={r.status}
+                                released={!!r.released_at}
+                              />
                             </td>
                             <td className="px-4 py-3 align-top">
                               <RowActions
@@ -1388,11 +1372,6 @@ export default function ReimbursementAdminPage() {
                       <div
                         className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs ${c.header} ${c.text} ${c.border}`}
                       >
-                        <span
-                          className={`rounded px-2 py-0.5 font-bold text-white ${c.pill}`}
-                        >
-                          {groupLabel(gi)}
-                        </span>
                         <span className="font-semibold">
                           {members.length} requests ·{" "}
                           {formatCurrency(sumAmount(members))}
@@ -1424,13 +1403,6 @@ export default function ReimbursementAdminPage() {
                             status={r.status}
                             released={!!r.released_at}
                           />
-                          {key && (
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${c.pill}`}
-                            >
-                              {groupLabel(gi)}
-                            </span>
-                          )}
                           <SelectBox
                             label={`Select ${r.employee_name}`}
                             checked={selectedIds.has(r.id)}
