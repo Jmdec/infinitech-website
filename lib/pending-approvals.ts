@@ -28,7 +28,7 @@ export type ApprovalNotif = {
   key: string;
   kind: "ot" | "leave";
   message: string;
-  at: number; // timestamp kung kailan na-detect / na-file
+  at: number; // timestamp kung kailan na-file (created_at ng request)
   read: boolean;
 };
 
@@ -130,6 +130,7 @@ type PendingItem = {
   kind: "ot" | "leave";
   message: string;
   at: number;
+  exact: boolean; // true = galing sa DB created_at, hindi fallback na Date.now()
 };
 
 async function fetchPending(): Promise<{
@@ -182,6 +183,7 @@ async function fetchPending(): Promise<{
       if (!allowed) return [];
 
       const filed = r.created_at ? new Date(r.created_at).getTime() : NaN;
+      const exact = !Number.isNaN(filed);
       return [
         {
           key: `${kind}-${r.id}`,
@@ -189,7 +191,8 @@ async function fetchPending(): Promise<{
           message: `${requester.name} filed a ${
             kind === "ot" ? "overtime" : "leave"
           } request`,
-          at: Number.isNaN(filed) ? Date.now() : filed,
+          at: exact ? filed : Date.now(),
+          exact,
         },
       ];
     });
@@ -237,7 +240,9 @@ export function useApprovalNotifications(enabled = true) {
       const stored = loadStore(userKey);
       const known = new Set(stored.map((n) => n.key));
       const pendingKeys = new Set(items.map((i) => i.key));
+      const itemsByKey = new Map(items.map((i) => [i.key, i]));
 
+      // Bagong notifications.
       const fresh = items.filter((i) => !known.has(i.key));
       const added: ApprovalNotif[] = fresh.map((i) => ({
         key: i.key,
@@ -246,9 +251,28 @@ export function useApprovalNotifications(enabled = true) {
         at: i.at,
         read: false,
       }));
+
+      // Pending pa rin: panatilihin ang read flag, pero i-refresh ang
+      // at/message galing sa server para lumabas ang na-correct na created_at.
+      // Kung walang totoong petsa ang server (fallback), panatilihin ang
+      // naka-store na oras para hindi mag-reset.
       // Kapag na-approve/decline na (hindi na pending), mawawala sa listahan.
-      const kept = stored.filter((n) => pendingKeys.has(n.key));
-      const next = [...added, ...kept].sort((a, b) => b.at - a.at);
+      const kept: ApprovalNotif[] = stored
+        .filter((n) => pendingKeys.has(n.key))
+        .map((n) => {
+          const latest = itemsByKey.get(n.key);
+          if (!latest) return n;
+          return {
+            ...n,
+            message: latest.message,
+            at: latest.exact ? latest.at : n.at,
+          };
+        });
+
+      // Pinakabago muna; dedupe by key bilang safety net.
+      const next = [...added, ...kept]
+        .filter((n, i, arr) => arr.findIndex((m) => m.key === n.key) === i)
+        .sort((a, b) => b.at - a.at);
 
       saveStore(userKey, next);
       setNotifications(next);
