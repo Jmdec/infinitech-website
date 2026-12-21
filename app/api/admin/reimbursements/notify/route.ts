@@ -3,6 +3,7 @@
 // Emails HR when an employee files a reimbursement request.
 // Needs:  npm i nodemailer && npm i -D @types/nodemailer
 // Env:    SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_RECEIVER
+//         LARAVEL_SERVICE_TOKEN (used to read the saved proof image links)
 //
 // To: SMTP_RECEIVER + general list (Admin > Settings > Notification Emails)
 // CC: supervisors of the employee's department + Management (Admin > Settings)
@@ -61,6 +62,26 @@ const peso = (value: number) =>
     style: "currency",
     currency: "PHP",
   }).format(value);
+
+// Reads the saved record so the image links come from Laravel, not the browser.
+async function loadRecord(id: string, token: string): Promise<any> {
+  try {
+    const res = await fetch(`${laravelUrl}/api/admin/reimbursements`, {
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      console.error("[reimbursement-notify] record fetch failed:", res.status);
+      return null;
+    }
+    const json = await res.json();
+    const rows: any[] = Array.isArray(json) ? json : (json?.data ?? []);
+    return rows.find((r) => String(r?.id) === id) ?? null;
+  } catch (error) {
+    console.error("[reimbursement-notify] record fetch error:", error);
+    return null;
+  }
+}
 
 export async function POST(request: NextRequest) {
   // Cookie first (same as the leave route), Bearer header as a fallback.
@@ -198,8 +219,25 @@ export async function POST(request: NextRequest) {
     signature = { html: "", text: employeeName, attachments: [] };
   }
 
-  // Change this if your admin review page lives elsewhere.
-  const adminUrl = `${request.nextUrl.origin}/admin/reimbursement`;
+  // Direct links to the proof images saved in Laravel.
+  const record = requestId
+    ? await loadRecord(requestId, process.env.LARAVEL_SERVICE_TOKEN || token)
+    : null;
+
+  // Only include links if the record belongs to the person sending this.
+  const isOwner =
+    !!record &&
+    ((!!employeeEmail &&
+      clean(record.email, 255).toLowerCase() === employeeEmail.toLowerCase()) ||
+      clean(record.employee_name, 150) === employeeName);
+
+  const proofUrls: string[] =
+    isOwner && Array.isArray(record.proof)
+      ? record.proof.map(
+          (url: string) => new URL(url, request.nextUrl.origin).href,
+        )
+      : [];
+
   const expenseDateLabel = fmtDate(expenseDate);
   const amountLabel = peso(amount);
 
@@ -215,15 +253,11 @@ export async function POST(request: NextRequest) {
     `Date of expense: ${expenseDateLabel}`,
     `Purpose: ${purpose}`,
     `Amount: ${amountLabel}`,
-    ...(proofCount > 0
-      ? [
-          `Proof attached: ${proofCount} screenshot${
-            proofCount > 1 ? "s" : ""
-          }, you can open them in Reimbursements.`,
-        ]
-      : []),
-    "",
-    `You can review it here: ${adminUrl}`,
+    ...(proofUrls.length
+      ? ["", "Proof:", ...proofUrls]
+      : proofCount > 0
+        ? ["Proof attached, you can open it in Reimbursements."]
+        : []),
     "",
     "Thank you.",
   ];
@@ -234,14 +268,13 @@ export async function POST(request: NextRequest) {
   const html = `
     <div style="font-family:Arial,sans-serif;font-size:14px;color:#000">
       ${lines
-        .map((line) =>
-          line === ""
-            ? "<br>"
-            : `<div style="white-space:pre-wrap">${escapeHtml(line).replace(
-                escapeHtml(adminUrl),
-                `<a href="${escapeHtml(adminUrl)}">${escapeHtml(adminUrl)}</a>`,
-              )}</div>`,
-        )
+        .map((line) => {
+          if (line === "") return "<br>";
+          const safe = escapeHtml(line);
+          return /^https?:\/\//.test(line)
+            ? `<div><a href="${safe}">${safe}</a></div>`
+            : `<div style="white-space:pre-wrap">${safe}</div>`;
+        })
         .join("")}
       <br>
       ${signature.html}
