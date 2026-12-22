@@ -194,6 +194,20 @@ function clusterByGroup(rows: Reimbursement[]) {
 const sumAmount = (rows: Reimbursement[]) =>
   rows.reduce((sum, r) => sum + Number(r.amount), 0);
 
+const formatDateTime = (value?: string | null) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-PH", {
+    timeZone: "Asia/Manila",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+};
+
 type StatusFilter = "all" | ReimbursementStatus;
 type SortKey = "employee_name" | "expense_date" | "amount";
 type DecisionAction = "approved" | "rejected";
@@ -1310,6 +1324,11 @@ export default function ReimbursementAdminPage() {
                               <div className="text-xs text-slate-400">
                                 {r.id}
                               </div>
+                              {r.created_at && (
+                                <div className="whitespace-nowrap text-xs text-slate-400">
+                                  Sent {formatDateTime(r.created_at)}
+                                </div>
+                              )}
                             </td>
                             <td className="whitespace-nowrap px-4 py-3 align-top text-slate-700">
                               {formatDate(r.expense_date)}
@@ -1397,6 +1416,11 @@ export default function ReimbursementAdminPage() {
                             {r.email}
                           </p>
                           <p className="text-xs text-slate-400">{r.id}</p>
+                          {r.created_at && (
+                            <p className="text-xs text-slate-400">
+                              Sent {formatDateTime(r.created_at)}
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-col items-end gap-2">
                           <StatusBadge
@@ -1500,7 +1524,15 @@ export default function ReimbursementAdminPage() {
         onClose={() => setViewing(null)}
         wide
         title={viewing ? `Reimbursement ${viewing.id}` : ""}
-        description={viewing ? `Submitted by ${viewing.employee_name}` : ""}
+        description={
+          viewing
+            ? `Submitted by ${viewing.employee_name}${
+                viewing.created_at
+                  ? ` · ${formatDateTime(viewing.created_at)}`
+                  : ""
+              }`
+            : ""
+        }
         footer={
           viewing?.status === "pending" ? (
             <>
