@@ -5,6 +5,19 @@ import { requireAdminAuth } from "@/lib/admin-auth";
 const laravelUrl = process.env.LARAVEL_API_URL || "http://localhost:8000";
 const serviceToken = process.env.LARAVEL_SERVICE_TOKEN;
 
+// Authorization = service token. X-Admin-Session / X-Admin-Token = the
+// logged-in user's token, so Laravel can record WHO made the change.
+function authHeaders(request: NextRequest): Record<string, string> {
+  const session = request.cookies.get("adminToken")?.value;
+  return {
+    Accept: "application/json",
+    ...(serviceToken ? { Authorization: `Bearer ${serviceToken}` } : {}),
+    ...(session
+      ? { "X-Admin-Session": session, "X-Admin-Token": session }
+      : {}),
+  };
+}
+
 async function forward(response: Response) {
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
@@ -27,10 +40,7 @@ export async function GET(request: NextRequest) {
       url.searchParams.set(key, value),
     );
     const response = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-        ...(serviceToken ? { Authorization: `Bearer ${serviceToken}` } : {}),
-      },
+      headers: authHeaders(request),
       cache: "no-store",
     });
     return forward(response);
@@ -50,9 +60,8 @@ export async function POST(request: NextRequest) {
     const response = await fetch(`${laravelUrl}/api/admin/tardiness`, {
       method: "POST",
       headers: {
-        Accept: "application/json",
+        ...authHeaders(request),
         "Content-Type": "application/json",
-        ...(serviceToken ? { Authorization: `Bearer ${serviceToken}` } : {}),
       },
       body: JSON.stringify(await request.json()),
     });

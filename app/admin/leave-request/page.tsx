@@ -2395,12 +2395,26 @@ export default function LeaveRequestsPage() {
                     `${formatRange(selectedRecord.start_date, selectedRecord.end_date)} (${leaveDurationLabel(selectedRecord)})`,
                   ],
                   [
+                    "Filed at",
+                    format(
+                      new Date(selectedRecord.created_at),
+                      "MMM d, yyyy p",
+                    ),
+                  ],
+                  [
                     "Last updated",
                     format(
                       new Date(selectedRecord.updated_at),
                       "MMM d, yyyy p",
                     ),
                   ],
+                  // [
+                  //   "Last updated",
+                  //   format(
+                  //     new Date(selectedRecord.updated_at),
+                  //     "MMM d, yyyy p",
+                  //   ),
+                  // ],
                 ].map(([label, value]) => (
                   <div key={label}>
                     <dt className="text-xs text-slate-500">{label}</dt>
@@ -2454,10 +2468,10 @@ export default function LeaveRequestsPage() {
                 })()}
               </Field>
 
-              <p className="text-xs text-slate-500">
+              {/* <p className="text-xs text-slate-500">
                 Requested{" "}
                 {format(new Date(selectedRecord.created_at), "MMM d, yyyy p")}
-              </p>
+              </p> */}
 
               {selectedRecord.has_proof && (
                 <div className="flex items-center gap-4 self-start">
