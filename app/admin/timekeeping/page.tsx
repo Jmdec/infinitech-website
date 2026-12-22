@@ -3025,7 +3025,7 @@ export default function TimekeepingPage() {
                 ) : (
                   <RefreshCw className="mr-2 h-4 w-4" />
                 )}
-                Fetch from Attendance
+                Pull from Attendance
               </Button>
             ) : (
               <Button
