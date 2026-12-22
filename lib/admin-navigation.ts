@@ -29,6 +29,7 @@ import {
   ListChecks,
   Mail,
   Map,
+  MapPin,
   Megaphone,
   MessageSquare,
   Package,
@@ -151,6 +152,7 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
           //   icon: CalendarCheck,
           // },
           { href: "/admin/my-coe", label: "My COE", icon: FileText },
+          { href: "/admin/my-ob", label: "My OB", icon: MapPin },
           {
             href: "/admin/my-evaluation",
             label: "My Evaluation",
@@ -280,6 +282,12 @@ const NAV_GROUP_CONFIG: NavGroup[] = [
             label: "COE Requests",
             icon: FileCheck,
             access: "hr",
+          },
+          {
+            href: "/admin/ob",
+            label: "Official Business",
+            icon: MapPin,
+            access: "superadmin",
           },
 
           // OJT Attendance: commented out for now. Uncomment to restore
@@ -576,6 +584,7 @@ export const NAV_DIRECTORY_BY_HREF: Record<string, string> = {
   "/admin/employee-files": "employee_files",
   "/admin/invoice": "invoice",
   "/admin/quotation": "quotation",
+  "/admin/my-ob": "my_ob",
 };
 
 export const hasDirectoryAccess = (keys: string[], directory: string) =>
@@ -594,6 +603,7 @@ const NO_DIRECTORY_HREFS = new Set([
   "/admin/my-profile",
   "/admin/client-payments",
   "/admin/website-monitoring",
+  "/admin/ob",
 ]);
 
 export function getDirectoryKeyForHref(rawHref: string): string | undefined {

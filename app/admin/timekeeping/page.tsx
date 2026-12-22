@@ -51,6 +51,14 @@ const OT_URL = "/api/admin/overtime-requests";
 // Punches galing sa offline Attendance system (na-export na sa database).
 // GET ?start_date=&end_date= -> [{ employee_number, date, time_in, time_out }]
 const ATTENDANCE_URL = "/api/admin/attendance-punches";
+const OB_URL = "/api/admin/timekeeping/ob";
+type ObDay = {
+  id: number;
+  employee_number: string;
+  date: string;
+  status: "Pending" | "Done";
+  destination: string;
+};
 const DEFAULT_OFFICIAL_START = "08:00";
 const DEFAULT_OFFICIAL_END = "17:00";
 const DEFAULT_GRACE_MINS = 5;
@@ -210,6 +218,8 @@ type DayRow = {
   isFlexible: boolean; // flexible schedule: no fixed time in, hours-based
   hasGap: boolean; // a punch is missing in the raw data
   isFilled: boolean; // the gap was auto-filled
+  ob: ObDay | null;
+  obFilled: boolean; // gap filled because of a Done OB
   days: number;
   minsLate: number;
   undertime: number;
@@ -2168,6 +2178,39 @@ export default function TimekeepingPage() {
     }
   };
 
+  const [obRows, setObRows] = useState<ObDay[]>([]);
+  const [obView, setObView] = useState<ObDay | null>(null);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await readJson<{ data: ObDay[] }>(
+          await adminFetch(`${OB_URL}?start_date=${start}&end_date=${end}`, {
+            cache: "no-store",
+          }),
+        );
+        setObRows(res.data ?? []);
+      } catch {
+        toast.error("Unable to load OB records.");
+      }
+    };
+    void load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, [start, end]);
+
+  // One OB per employee per day; a Done one wins.
+  const obByKey = useMemo(() => {
+    const map = new Map<string, ObDay>();
+    obRows.forEach((o) => {
+      const employee_number = toEmployeeNumber(o.employee_number);
+      const key = `${employee_number}|${o.date}`;
+      if (map.get(key)?.status !== "Done")
+        map.set(key, { ...o, employee_number });
+    });
+    return map;
+  }, [obRows]);
+
   const [leaves, setLeaves] = useState<LeaveLite[]>([]);
   const [people, setPeople] = useState<Record<string, EmployeeInfo>>({});
   const [hired, setHired] = useState<Record<string, string>>({}); // id_number -> date_hired (display only)
@@ -2443,7 +2486,13 @@ export default function TimekeepingPage() {
     const result = new Map<string, DayRow[]>();
     if (!punches) return result;
 
-    punches.forEach((byDate, emp) => {
+    const ids = new Set(punches.keys());
+    obByKey.forEach((o) => {
+      if (o.status === "Done") ids.add(o.employee_number);
+    });
+
+    ids.forEach((emp) => {
+      const byDate = punches.get(emp) ?? new Map<string, string[]>();
       const rows: DayRow[] = [];
       const flex = !!flexible[emp];
       const hiredDate = hired[emp] ? dateOnly(hired[emp]) : "";
@@ -2475,6 +2524,8 @@ export default function TimekeepingPage() {
             isFlexible: flex,
             hasGap: false,
             isFilled: false,
+            ob: null,
+            obFilled: false,
             days: 0,
             minsLate: 0,
             undertime: 0,
@@ -2512,7 +2563,9 @@ export default function TimekeepingPage() {
 
         const hasGap = !rawIn || !rawOut;
         // Flexible employees are never auto-filled (no fixed 8:00 / 5:00).
-        const isFilled = hasGap && !flex && !!filled[key];
+        const ob = obByKey.get(key) ?? null;
+        const obFilled = hasGap && ob?.status === "Done";
+        const isFilled = obFilled || (hasGap && !flex && !!filled[key]);
         const timeIn = rawIn ?? (isFilled ? expectedIn : null);
         const timeOut = rawOut ?? (isFilled ? expectedOut : null);
         const complete = !!timeIn && !!timeOut;
@@ -2567,6 +2620,8 @@ export default function TimekeepingPage() {
           isFlexible: flex,
           hasGap,
           isFilled,
+          ob,
+          obFilled,
           days: complete ? (shiftHalf ? 0.5 : 1) : 0,
           minsLate,
           undertime,
@@ -2593,6 +2648,7 @@ export default function TimekeepingPage() {
     hired,
     start,
     end,
+    obByKey,
   ]);
 
   /* employee list */
@@ -3821,13 +3877,28 @@ export default function TimekeepingPage() {
                                     On leave
                                   </span>
                                 ) : open ? (
-                                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-                                    {!r.timeIn && !r.timeOut
-                                      ? "No punches"
-                                      : !r.timeOut
-                                        ? "Missing time out"
-                                        : "Missing time in"}
-                                  </span>
+                                  <>
+                                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                                      {!r.timeIn && !r.timeOut
+                                        ? "No punches"
+                                        : !r.timeOut
+                                          ? "Missing time out"
+                                          : "Missing time in"}
+                                    </span>
+                                    {r.ob && (
+                                      <span className="ml-1 text-xs text-blue-700">
+                                        OB not marked done
+                                      </span>
+                                    )}
+                                  </>
+                                ) : r.obFilled ? (
+                                  <button
+                                    className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800 hover:bg-blue-200"
+                                    type="button"
+                                    onClick={() => setObView(r.ob)}
+                                  >
+                                    OB · {r.ob?.destination}
+                                  </button>
                                 ) : r.isFilled ? (
                                   <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-800">
                                     Auto-filled
@@ -3856,7 +3927,7 @@ export default function TimekeepingPage() {
                                     Auto-fill
                                   </Button>
                                 )}
-                                {r.isFilled && (
+                                {r.isFilled && !r.obFilled && (
                                   <Button
                                     size="sm"
                                     variant="ghost"
@@ -3976,6 +4047,15 @@ export default function TimekeepingPage() {
 
       {viewFile && (
         <FileLightbox file={viewFile} onClose={() => setViewFile(null)} />
+      )}
+
+      {obView && (
+        <Lightbox
+          mime="image/*"
+          name={`OB - ${obView.destination}`}
+          src={`${OB_URL}/${obView.id}/proof`}
+          onClose={() => setObView(null)}
+        />
       )}
 
       {reqProof && (

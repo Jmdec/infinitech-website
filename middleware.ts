@@ -248,6 +248,7 @@ const pageDirectories: Record<string, string> = {
   chequeVoucher: "cheque_voucher",
   "employee-attendance": "employee_attendance",
   "my-attendance": "my_attendance",
+  "my-ob": "my_ob",
 };
 const adminApiDirectories: Record<string, string> = {
   analytics: "system_audit_logs",
@@ -289,6 +290,7 @@ const adminApiDirectories: Record<string, string> = {
   quotations: "quotation",
   "dues-collections": "dues_collection",
   "employee-attendance": "employee_attendance",
+  "my-ob": "my_ob",
   // "task-management" is handled separately in protectedApi (position-based).
   // "roadmap" is handled separately in protectedApi (superadmin only).
   // "calendar-events" is handled separately in protectedApi (superadmin only).
@@ -436,6 +438,9 @@ function protectedApi(
     }
     if (area === "coe-request-logs") {
       return { directory: "clearance_form", action: "edit" };
+    }
+    if (area === "ob") {
+      return { action: "view", superadminOnly: true };
     }
     if (area === "settings") {
       return { action: "view", superadminOnly: true };
@@ -711,6 +716,9 @@ function protectedPage(path: string): AccessPolicy | null {
   }
   // General Calendar: superadmin only.
   if (area === "general-calendar") {
+    return { action: "view", superadminOnly: true };
+  }
+  if (area === "ob") {
     return { action: "view", superadminOnly: true };
   }
   if (area === "settings") {
