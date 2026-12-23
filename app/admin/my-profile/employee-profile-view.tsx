@@ -46,6 +46,7 @@ import {
   EyeOff,
   FilePlus2,
   FileText,
+  Gift,
   Loader2,
   MapPin,
   Phone,
@@ -195,12 +196,13 @@ const isBirthdayToday = (birthday?: string | null) => {
 
 /* ── Tabs / documents / payroll data (unchanged logic) ─────────────────── */
 
-type ProfileTab = "profile" | "documents" | "payroll";
+type ProfileTab = "profile" | "documents" | "payroll" | "thirteenth";
 
 const PROFILE_TABS: { key: ProfileTab; label: string; icon: LucideIcon }[] = [
   { key: "profile", label: "Profile", icon: User },
   { key: "documents", label: "Documents", icon: FileText },
   { key: "payroll", label: "Payroll", icon: Receipt },
+  { key: "thirteenth", label: "13th Month", icon: Gift },
 ];
 
 // Mirrors the masterfile's footer actions (Employee ID, COE, Clearance Form,
@@ -296,6 +298,12 @@ type MyPayslip = {
   cutoff: PayrollCutoff;
   saved_at: string | null;
   entry: PayrollEntryRecord;
+};
+
+// One year of the logged-in employee (from /api/admin/my-13th-month).
+type MyThirteenth = {
+  year: number;
+  slots: { month: number; cutoff: "1-15" | "16-30"; amount: number | string }[];
 };
 
 const toNum = (v: unknown): number => {
@@ -1097,6 +1105,10 @@ export default function EmployeeProfileView() {
   const [openSlip, setOpenSlip] = useState<PayslipData | null>(null);
   const payslipsRequestedRef = useRef(false);
 
+  // 13th month tab
+  const [thirteenth, setThirteenth] = useState<MyThirteenth[] | null>(null);
+  const thirteenthRequestedRef = useRef(false);
+
   useEffect(() => {
     let active = true;
 
@@ -1188,6 +1200,33 @@ export default function EmployeeProfileView() {
         );
       } finally {
         setPayslipsLoading(false);
+      }
+    })();
+  }, [tab]);
+
+  // 13th month loads once, the first time its tab is opened.
+  useEffect(() => {
+    if (tab !== "thirteenth" || thirteenthRequestedRef.current) return;
+    thirteenthRequestedRef.current = true;
+
+    void (async () => {
+      try {
+        const token = localStorage.getItem("adminSessionActive");
+        const response = await fetch("/api/admin/my-13th-month", {
+          cache: "no-store",
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          throw new Error(data?.message || "Unable to load your 13th month.");
+        }
+        setThirteenth((data?.data ?? []) as MyThirteenth[]);
+      } catch (e) {
+        setThirteenth([]);
+        toast.error(
+          e instanceof Error ? e.message : "Unable to load your 13th month.",
+        );
       }
     })();
   }, [tab]);
@@ -1284,9 +1323,10 @@ export default function EmployeeProfileView() {
             )
           : null;
       if (t === "payroll") return payslips ? payslips.length : null;
+      if (t === "thirteenth") return thirteenth ? thirteenth.length : null;
       return null;
     },
-    [documents, payslips],
+    [documents, payslips, thirteenth],
   );
 
   /* ── Loading / error ── */
@@ -1388,6 +1428,81 @@ export default function EmployeeProfileView() {
   const years = Array.from(new Set(slips.map((s) => s.p.year)));
 
   /* ── Tab content ── */
+
+  const thirteenthTab = (
+    <div className="space-y-4">
+      {thirteenth === null ? (
+        <div className="h-48 animate-pulse rounded-2xl bg-slate-100" />
+      ) : thirteenth.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          No 13th month data available yet.
+        </div>
+      ) : (
+        [...thirteenth]
+          .sort((a, b) => b.year - a.year)
+          .map(({ year, slots: cutoffs }) => {
+            const amountOf = (month: number, cutoff: "1-15" | "16-30") =>
+              toNum(
+                cutoffs.find((s) => s.month === month && s.cutoff === cutoff)
+                  ?.amount,
+              );
+            const total = round2(
+              cutoffs.reduce((sum, s) => sum + toNum(s.amount), 0),
+            );
+
+            return (
+              <Panel
+                bar={TONE.amber.bar}
+                icon={Gift}
+                iconClass={TONE.amber.icon}
+                key={year}
+                title={`13th Month ${year}`}
+              >
+                <div className="mb-4 rounded-xl bg-gradient-to-br from-[#041E3E] to-[#1260B8] p-4 text-white">
+                  <p className="text-[10px] font-semibold uppercase tracking-widest text-[#9CC4F5]">
+                    Pro-rated 13th month so far
+                  </p>
+                  <p className={`text-3xl font-bold tabular-nums ${SERIF}`}>
+                    {peso(round2(total / 12))}
+                  </p>
+                  <p className="text-xs text-white/70">{peso(total)} ÷ 12</p>
+                </div>
+
+                <table className="w-full text-sm tabular-nums">
+                  <thead>
+                    <tr className="text-xs text-slate-500">
+                      <th className="py-1 text-left">Month</th>
+                      <th className="py-1 text-right">1-15</th>
+                      <th className="py-1 text-right">16-end</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {MONTHS.map((m, i) => (
+                      <tr className="border-t border-slate-100" key={m}>
+                        <td className="py-1.5 text-slate-700">{m.slice(0, 3)}</td>
+                        {(["1-15", "16-30"] as const).map((cutoff) => {
+                          const amount = amountOf(i + 1, cutoff);
+                          return (
+                            <td className="py-1.5 text-right" key={cutoff}>
+                              {amount === 0 ? "—" : peso(amount)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Panel>
+            );
+          })
+      )}
+
+      <Note>
+        Amounts may change until HR/Accounting finalizes them. If something looks
+        wrong, please contact HR.
+      </Note>
+    </div>
+  );
 
   const profileTab = (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-6">
@@ -2068,7 +2183,9 @@ export default function EmployeeProfileView() {
               ? profileTab
               : tab === "documents"
                 ? documentsTab
-                : payrollTab}
+                : tab === "payroll"
+                  ? payrollTab
+                  : thirteenthTab}
           </motion.div>
         </AnimatePresence>
 
