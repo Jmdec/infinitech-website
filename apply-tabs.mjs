@@ -127,6 +127,103 @@ s = s.replace(
       </nav>`,
 );
 
+// 4. Day track (new component) replaces the old "Working on" card
+const rStart = at("{running ? (");
+const rEnd = at("{todo.length === 0 && !running && <BreakGame />}");
+s = s.slice(0, rStart) + s.slice(rEnd);
+const tStart = at('{tab === "today" && (');
+const grid = at('<div className="grid gap-5 lg:grid-cols-3">', tStart);
+s =
+  s.slice(0, grid) +
+  `<DayTrack
+                segments={daySegments.find((d) => d.key === todayKey)?.segments ?? []}
+                nowMs={nowMs}
+                goalMinutes={focusGoalMinutes}
+                title={running ? \`#\${running.id} \${running.particulars}\` : "No timer running"}
+                clock={running ? fmtClock(liveSeconds(running)) : "00:00:00"}
+              />
+              ` +
+  s.slice(grid);
+const imp = 'import { adminFetch } from "@/lib/admin-fetch";';
+at(imp);
+s = s.replace(
+  imp,
+  () => `${imp}\nimport DayTrack from "@/components/dashboard/DayTrack";`,
+);
+
+// 5. Weekends no longer break the streak
+const miss = /(count \+= 1;\n\s*)\} else \{/;
+if (!miss.test(s))
+  throw new Error("Streak code not found. Nothing was changed.");
+s = s.replace(
+  miss,
+  "$1} else if (cursor.getDay() !== 0 && cursor.getDay() !== 6) {",
+);
+const older = "older.setDate(older.getDate() - 1);";
+at(older);
+s = s.replace(
+  older,
+  () => `${older}
+        while ((older.getDay() === 0 || older.getDay() === 6) && !active.has(dateKey(older)))
+          older.setDate(older.getDate() - 1);`,
+);
+
+fs.writeFileSync(
+  file.replace(/[^/\\]+$/, "DayTrack.tsx"),
+  `"use client";
+import Link from "next/link";
+
+type Props = {
+  segments: { id: number; start: string; end: string | null }[];
+  nowMs: number;
+  goalMinutes: number;
+  title: string;
+  clock: string;
+};
+
+export default function DayTrack({ segments, nowMs, goalMinutes, title, clock }: Props) {
+  const midnight = new Date(nowMs).setHours(0, 0, 0, 0);
+  const hour = (ms: number) => (ms - midnight) / 3_600_000;
+  const spans = segments.map((x) => ({
+    id: x.id,
+    from: Math.max(0, hour(Date.parse(x.start))),
+    to: Math.min(24, hour(x.end ? Date.parse(x.end) : nowMs)),
+  }));
+  const first = Math.floor(Math.min(8, hour(nowMs), ...spans.map((x) => x.from)));
+  const last = Math.ceil(Math.max(18, hour(nowMs), ...spans.map((x) => x.to)));
+  const pct = (h: number) => ((h - first) / (last - first)) * 100;
+  const label = (h: number) => \`\${h % 12 || 12} \${h % 24 < 12 ? "AM" : "PM"}\`;
+
+  return (
+    <section className="rounded-3xl bg-gradient-to-r from-sky-700 to-indigo-700 p-6 text-white shadow-lg">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-lg font-medium">{title}</h2>
+          <p className="text-5xl font-bold tabular-nums sm:text-7xl">{clock}</p>
+        </div>
+        <Link href="/admin/my-tasks" className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-indigo-700">
+          Open My Tasks
+        </Link>
+      </div>
+      <div className="relative mt-6 h-28 border-b-4 border-white" role="img" aria-label="Today’s focus time on a timeline">
+        {spans.map((x) => (
+          <span key={x.id} className="absolute bottom-0 h-10 rounded-t-lg bg-cyan-200"
+            style={{ left: \`\${pct(x.from)}%\`, width: \`\${Math.max(0.6, pct(x.to) - pct(x.from))}%\` }} />
+        ))}
+        <span className="absolute bottom-10 -translate-x-1/2 text-5xl" style={{ left: \`\${pct(hour(nowMs))}%\` }}>🐥</span>
+        <span className="absolute right-0 top-0 text-xs">Goal: {Math.round(goalMinutes / 6) / 10}h focus</span>
+      </div>
+      <div className="mt-2 flex justify-between text-xs">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <span key={i}>{label(Math.round(first + ((last - first) * i) / 5))}</span>
+        ))}
+      </div>
+    </section>
+  );
+}
+`,
+);
+
 fs.writeFileSync(`${file}.bak`, original);
 fs.writeFileSync(file, s);
 console.log(`Updated ${file} (backup: ${file}.bak)`);

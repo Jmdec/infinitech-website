@@ -60,13 +60,11 @@ import {
   Zap,
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import DayTrack from "@/components/dashboard/DayTrack";
 import EmployeeAccountPanel from "@/components/dashboard/EmployeeAccountPanel";
 import AnnouncementPanel from "@/components/dashboard/AnnouncementPanel";
 
-
-
 const MY_TASKS_HREF = "/admin/my-tasks";
-
 
 const DEFAULT_DAILY_GOAL = 5; // tasks to finish per day
 const DEFAULT_WEEKLY_GOAL = 25; // tasks to finish per week (Mon to Sun)
@@ -1400,9 +1398,14 @@ export default function EmployeeDashboard({
     for (let step = 0; step < 60; step += 1) {
       if (active.has(dateKey(cursor))) {
         count += 1;
-      } else {
+      } else if (cursor.getDay() !== 0 && cursor.getDay() !== 6) {
         const older = new Date(cursor);
         older.setDate(older.getDate() - 1);
+        while (
+          (older.getDay() === 0 || older.getDay() === 6) &&
+          !active.has(dateKey(older))
+        )
+          older.setDate(older.getDate() - 1);
         const canFreeze =
           count > 0 && active.has(dateKey(older)) && step - lastFreezeStep > 7;
         if (!canFreeze) break;
@@ -2023,7 +2026,9 @@ export default function EmployeeDashboard({
           <button
             aria-pressed={tab === key}
             className={`rounded-lg border px-5 py-2.5 text-sm font-semibold capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-              tab === key ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              tab === key
+                ? "border-blue-600 bg-blue-600 text-white"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
             key={key}
             onClick={() => setTab(key)}
@@ -2127,942 +2132,918 @@ export default function EmployeeDashboard({
 
           {tab === "today" && (
             <>
+              <DayTrack
+                segments={
+                  daySegments.find((d) => d.key === todayKey)?.segments ?? []
+                }
+                nowMs={nowMs}
+                goalMinutes={focusGoalMinutes}
+                title={
+                  running
+                    ? `#${running.id} ${running.particulars}`
+                    : "No timer running"
+                }
+                clock={running ? fmtClock(liveSeconds(running)) : "00:00:00"}
+              />
               <div className="grid gap-5 lg:grid-cols-3">
-            {/* Focus + deadlines + up next */}
-            <div className="space-y-5 lg:col-span-2">
-              {running ? (
-                <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm ring-1 ring-emerald-100">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                    Working on
-                  </span>
-                  <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="text-lg font-semibold text-slate-900">
-                        <span className="text-slate-400">#{running.id}</span>{" "}
-                        {running.particulars}
-                      </h2>
-                      {running.last_remark && (
-                        <p className="mt-0.5 text-xs italic text-slate-500">
-                          Latest: “{running.last_remark}”
-                        </p>
-                      )}
-                    </div>
-                    <p className="text-3xl font-bold tabular-nums text-slate-900">
-                      {fmtClock(liveSeconds(running))}
-                    </p>
-                  </div>
-                  <div className="mt-3 flex items-center gap-3">
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-emerald-500 transition-all"
-                        style={{ width: `${running.progress}%` }}
-                      />
-                    </div>
-                    <span className="w-10 text-right text-sm tabular-nums text-slate-500">
-                      {running.progress}%
-                    </span>
-                  </div>
-                  <Link
-                    className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline"
-                    href={MY_TASKS_HREF}
-                  >
-                    Open My Tasks{" "}
-                    <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                  </Link>
-                </section>
-              ) : (
-                <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <span className="rounded-xl bg-sky-50 p-3 text-sky-600">
-                        <Rocket aria-hidden="true" className="h-6 w-6" />
-                      </span>
-                      <div>
-                        <p className="font-semibold text-slate-900">
-                          Ready when you are
-                        </p>
-                        <p className="text-sm text-slate-500">
-                          {todo.length > 0
-                            ? "No timer running. Pick a task and go."
-                            : "You have no open tasks right now."}
-                        </p>
+                {/* Focus + deadlines + up next */}
+                <div className="space-y-5 lg:col-span-2">
+                  {todo.length === 0 && !running && <BreakGame />}
+
+                  {todo.length > 0 && (
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                      <div className="mb-3 flex items-center justify-between">
+                        <h2 className="text-base font-semibold text-slate-900">
+                          My queue
+                        </h2>
+                        <Link
+                          className="text-sm font-medium text-blue-700 hover:underline"
+                          href={MY_TASKS_HREF}
+                        >
+                          See all {todo.length}
+                        </Link>
                       </div>
-                    </div>
-                    <Link
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                      href={MY_TASKS_HREF}
-                    >
-                      <Play aria-hidden="true" className="h-4 w-4" />
-                      {todo.length > 0 ? "Start a task" : "Open My Tasks"}
-                    </Link>
-                  </div>
-                </section>
-              )}
-
-              {todo.length === 0 && !running && <BreakGame />}
-
-              {todo.length > 0 && (
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="mb-3 flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-slate-900">My queue</h2>
-                    <Link className="text-sm font-medium text-blue-700 hover:underline" href={MY_TASKS_HREF}>
-                      See all {todo.length}
-                    </Link>
-                  </div>
-                  <ul className="divide-y divide-slate-100">
-                    {[
-                      ...deadlineList.filter((t) => t.status !== "in_progress"),
-                      ...todo.filter((t) => !deadlineList.includes(t)),
-                    ].slice(0, 6).map((task) => {
-                      const due = dueOf(task);
-                      const late = daysLate(task);
-                      return (
-                        <li className="flex items-center justify-between gap-3 py-2.5" key={task.id}>
-                          <p className="min-w-0 truncate text-sm text-slate-800">
-                            <span className="text-slate-400">#{task.id}</span> {task.particulars}
-                          </p>
-                          <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-                            {due && late > 0 && (
-                              <span className="font-semibold text-rose-700">{plural(late, "day", "days")} late</span>
-                            )}
-                            {due === todayKey && <span className="font-semibold text-amber-700">Due today</span>}
-                            {task.priority === "urgent" && (
-                              <span className="rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">Urgent</span>
-                            )}
-                            {task.progress}%{startButton(task)}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              )}
-            </div>
-
-            {/* Targets + pet + kudos */}
-            <div className="space-y-5">
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-900">
-                      Today’s goal
-                    </h2>
-                    <p className="text-sm text-slate-500">
-                      Finish {dailyGoal} tasks today.
-                    </p>
-                  </div>
-                  {extras && !goalsLocked && !goalsOpen && (
-                    <button
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      onClick={openGoalEditor}
-                      type="button"
-                    >
-                      <Pencil aria-hidden="true" className="h-3 w-3" />
-                      Edit
-                    </button>
+                      <ul className="divide-y divide-slate-100">
+                        {[
+                          ...deadlineList.filter(
+                            (t) => t.status !== "in_progress",
+                          ),
+                          ...todo.filter((t) => !deadlineList.includes(t)),
+                        ]
+                          .slice(0, 6)
+                          .map((task) => {
+                            const due = dueOf(task);
+                            const late = daysLate(task);
+                            return (
+                              <li
+                                className="flex items-center justify-between gap-3 py-2.5"
+                                key={task.id}
+                              >
+                                <p className="min-w-0 truncate text-sm text-slate-800">
+                                  <span className="text-slate-400">
+                                    #{task.id}
+                                  </span>{" "}
+                                  {task.particulars}
+                                </p>
+                                <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
+                                  {due && late > 0 && (
+                                    <span className="font-semibold text-rose-700">
+                                      {plural(late, "day", "days")} late
+                                    </span>
+                                  )}
+                                  {due === todayKey && (
+                                    <span className="font-semibold text-amber-700">
+                                      Due today
+                                    </span>
+                                  )}
+                                  {task.priority === "urgent" && (
+                                    <span className="rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">
+                                      Urgent
+                                    </span>
+                                  )}
+                                  {task.progress}%{startButton(task)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                      </ul>
+                    </section>
                   )}
                 </div>
 
-                <div className="mt-4 flex items-center gap-5">
-                  <Ring goal={dailyGoal} value={doneToday} />
-                  <p className="text-sm leading-relaxed text-slate-600">
-                    {goalReached
-                      ? "You hit your goal. Anything more is a bonus."
-                      : doneToday === 0
-                        ? "One task gets you rolling."
-                        : `${dailyGoal - doneToday} more to go. You’re close.`}
-                  </p>
-                </div>
+                {/* Targets + pet + kudos */}
+                <div className="space-y-5">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-semibold text-slate-900">
+                          Today’s goal
+                        </h2>
+                        <p className="text-sm text-slate-500">
+                          Finish {dailyGoal} tasks today.
+                        </p>
+                      </div>
+                      {extras && !goalsLocked && !goalsOpen && (
+                        <button
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          onClick={openGoalEditor}
+                          type="button"
+                        >
+                          <Pencil aria-hidden="true" className="h-3 w-3" />
+                          Edit
+                        </button>
+                      )}
+                    </div>
 
-                <div className="mt-4">
-                  <div className="flex items-baseline justify-between text-xs">
-                    <span className="flex items-center gap-1 font-medium text-slate-700">
-                      <Gauge aria-hidden="true" className="h-3.5 w-3.5" />
-                      Focus goal
-                    </span>
-                    <span className="tabular-nums text-slate-500">
-                      {fmtShort(focusToday)} / {fmtShort(focusGoalMinutes * 60)}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className={`h-full rounded-full transition-all duration-700 ${
-                        focusGoalReached ? "bg-emerald-500" : "bg-sky-500"
-                      }`}
-                      style={{ width: `${focusGoalRatio * 100}%` }}
-                    />
-                  </div>
-                </div>
+                    <div className="mt-4 flex items-center gap-5">
+                      <Ring goal={dailyGoal} value={doneToday} />
+                      <p className="text-sm leading-relaxed text-slate-600">
+                        {goalReached
+                          ? "You hit your goal. Anything more is a bonus."
+                          : doneToday === 0
+                            ? "One task gets you rolling."
+                            : `${dailyGoal - doneToday} more to go. You’re close.`}
+                      </p>
+                    </div>
 
-                {extras && (
-                  <p className="mt-3 text-[11px] text-slate-400">
-                    {goalsLocked
-                      ? `Targets set by ${extras.goals.set_by_name ?? "your manager"}.`
-                      : "Targets you set yourself."}
-                  </p>
-                )}
-
-                {goalsOpen && (
-                  <div className="mt-3 space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100">
-                    {[
-                      { key: "daily", label: "Tasks per day" },
-                      { key: "weekly", label: "Tasks per week" },
-                      { key: "focus", label: "Focus minutes per day" },
-                    ].map((field) => (
-                      <label
-                        className="flex items-center justify-between gap-3 text-xs text-slate-600"
-                        key={field.key}
-                      >
-                        {field.label}
-                        <input
-                          className="w-20 rounded-md border border-slate-300 px-2 py-1 text-right text-sm tabular-nums text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                          min={1}
-                          onChange={(event) =>
-                            setGoalForm((current) => ({
-                              ...current,
-                              [field.key]: event.target.value,
-                            }))
-                          }
-                          type="number"
-                          value={
-                            goalForm[field.key as "daily" | "weekly" | "focus"]
-                          }
+                    <div className="mt-4">
+                      <div className="flex items-baseline justify-between text-xs">
+                        <span className="flex items-center gap-1 font-medium text-slate-700">
+                          <Gauge aria-hidden="true" className="h-3.5 w-3.5" />
+                          Focus goal
+                        </span>
+                        <span className="tabular-nums text-slate-500">
+                          {fmtShort(focusToday)} /{" "}
+                          {fmtShort(focusGoalMinutes * 60)}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={`h-full rounded-full transition-all duration-700 ${
+                            focusGoalReached ? "bg-emerald-500" : "bg-sky-500"
+                          }`}
+                          style={{ width: `${focusGoalRatio * 100}%` }}
                         />
-                      </label>
-                    ))}
-                    {goalError && (
-                      <p className="text-xs text-rose-700" role="alert">
-                        {goalError}
+                      </div>
+                    </div>
+
+                    {extras && (
+                      <p className="mt-3 text-[11px] text-slate-400">
+                        {goalsLocked
+                          ? `Targets set by ${extras.goals.set_by_name ?? "your manager"}.`
+                          : "Targets you set yourself."}
                       </p>
                     )}
-                    <div className="flex justify-end gap-2 pt-1">
-                      <button
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                        disabled={savingGoals}
-                        onClick={() => setGoalsOpen(false)}
-                        type="button"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-                        disabled={savingGoals}
-                        onClick={() => void saveGoals()}
-                        type="button"
-                      >
-                        {savingGoals ? "Saving…" : "Save"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
 
-              <PetCard
+                    {goalsOpen && (
+                      <div className="mt-3 space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-100">
+                        {[
+                          { key: "daily", label: "Tasks per day" },
+                          { key: "weekly", label: "Tasks per week" },
+                          { key: "focus", label: "Focus minutes per day" },
+                        ].map((field) => (
+                          <label
+                            className="flex items-center justify-between gap-3 text-xs text-slate-600"
+                            key={field.key}
+                          >
+                            {field.label}
+                            <input
+                              className="w-20 rounded-md border border-slate-300 px-2 py-1 text-right text-sm tabular-nums text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              min={1}
+                              onChange={(event) =>
+                                setGoalForm((current) => ({
+                                  ...current,
+                                  [field.key]: event.target.value,
+                                }))
+                              }
+                              type="number"
+                              value={
+                                goalForm[
+                                  field.key as "daily" | "weekly" | "focus"
+                                ]
+                              }
+                            />
+                          </label>
+                        ))}
+                        {goalError && (
+                          <p className="text-xs text-rose-700" role="alert">
+                            {goalError}
+                          </p>
+                        )}
+                        <div className="flex justify-end gap-2 pt-1">
+                          <button
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                            disabled={savingGoals}
+                            onClick={() => setGoalsOpen(false)}
+                            type="button"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                            disabled={savingGoals}
+                            onClick={() => void saveGoals()}
+                            type="button"
+                          >
+                            {savingGoals ? "Saving…" : "Save"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* <PetCard
                 goalReached={goalReached}
                 onEvolve={handleEvolve}
                 streak={streak}
                 todayActive={todayActive}
                 xp={petXp}
-              />
+              /> */}
 
-              {extras && extras.kudos.length > 0 && (
-                <section className="rounded-2xl border border-pink-200 bg-white p-5 shadow-sm">
-                  <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                    <Heart
-                      aria-hidden="true"
-                      className="h-4 w-4 text-pink-500"
-                    />
-                    Kudos
-                  </h2>
-                  <ul className="mt-3 space-y-2">
-                    {extras.kudos.slice(0, 4).map((kudos) => (
-                      <li
-                        className={`rounded-xl px-3 py-2 text-sm ${
-                          freshKudos.includes(kudos.id)
-                            ? "bg-pink-50 ring-1 ring-pink-200"
-                            : "bg-slate-50"
-                        }`}
-                        key={kudos.id}
-                      >
-                        <p className="text-slate-800">
-                          <span aria-hidden="true">{kudos.emoji}</span>{" "}
-                          {kudos.message}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          {kudos.from_name ?? "Your manager"} ·{" "}
-                          {fmtWhen(kudos.created_at)}
-                          {kudos.task_title ? ` · ${kudos.task_title}` : ""}
-                          {freshKudos.includes(kudos.id) && (
-                            <span className="ml-1 font-semibold text-pink-600">
-                              New
-                            </span>
-                          )}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </div>
-          </div>
-
-          
+                  {extras && extras.kudos.length > 0 && (
+                    <section className="rounded-2xl border border-pink-200 bg-white p-5 shadow-sm">
+                      <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                        <Heart
+                          aria-hidden="true"
+                          className="h-4 w-4 text-pink-500"
+                        />
+                        Kudos
+                      </h2>
+                      <ul className="mt-3 space-y-2">
+                        {extras.kudos.slice(0, 4).map((kudos) => (
+                          <li
+                            className={`rounded-xl px-3 py-2 text-sm ${
+                              freshKudos.includes(kudos.id)
+                                ? "bg-pink-50 ring-1 ring-pink-200"
+                                : "bg-slate-50"
+                            }`}
+                            key={kudos.id}
+                          >
+                            <p className="text-slate-800">
+                              <span aria-hidden="true">{kudos.emoji}</span>{" "}
+                              {kudos.message}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {kudos.from_name ?? "Your manager"} ·{" "}
+                              {fmtWhen(kudos.created_at)}
+                              {kudos.task_title ? ` · ${kudos.task_title}` : ""}
+                              {freshKudos.includes(kudos.id) && (
+                                <span className="ml-1 font-semibold text-pink-600">
+                                  New
+                                </span>
+                              )}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </div>
+              </div>
             </>
           )}
           {tab === "progress" && (
             <>
               {/* Stat tiles */}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile
-              accent="border-t-emerald-500"
-              caption={`${plural(doneWeek, "task", "tasks")} in the last 7 days`}
-              icon={CheckCircle2}
-              label="Done today"
-              tone="bg-emerald-50 text-emerald-700"
-              value={String(doneToday)}
-            />
-            <StatTile
-              accent="border-t-blue-500"
-              caption={`${fmtShort(focusWeek)} in the last 7 days`}
-              icon={Clock3}
-              label="Focus time today"
-              tone="bg-blue-50 text-blue-700"
-              value={fmtShort(focusToday)}
-            />
-            <StatTile
-              accent="border-t-orange-500"
-              caption={
-                streak === 0
-                  ? "Finish a task to start one"
-                  : freezesUsed > 0
-                    ? `❄ Freeze saved your streak (${freezesUsed} used)`
-                    : todayActive
-                      ? "Safe for today. Nice!"
-                      : "Keep it alive today!"
-              }
-              icon={freezesUsed > 0 ? Snowflake : Flame}
-              label="Day streak"
-              tone="bg-orange-50 text-orange-600"
-              value={String(streak)}
-            />
-            <StatTile
-              accent="border-t-violet-500"
-              caption={running ? "1 running now" : "Nothing running right now"}
-              icon={ListChecks}
-              label="Open tasks"
-              tone="bg-violet-50 text-violet-700"
-              value={String(todo.length + (running ? 1 : 0))}
-            />
-          </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <StatTile
+                  accent="border-t-emerald-500"
+                  caption={`${plural(doneWeek, "task", "tasks")} in the last 7 days`}
+                  icon={CheckCircle2}
+                  label="Done today"
+                  tone="bg-emerald-50 text-emerald-700"
+                  value={String(doneToday)}
+                />
+                <StatTile
+                  accent="border-t-blue-500"
+                  caption={`${fmtShort(focusWeek)} in the last 7 days`}
+                  icon={Clock3}
+                  label="Focus time today"
+                  tone="bg-blue-50 text-blue-700"
+                  value={fmtShort(focusToday)}
+                />
+                <StatTile
+                  accent="border-t-orange-500"
+                  caption={
+                    streak === 0
+                      ? "Finish a task to start one"
+                      : freezesUsed > 0
+                        ? `❄ Freeze saved your streak (${freezesUsed} used)`
+                        : todayActive
+                          ? "Safe for today. Nice!"
+                          : "Keep it alive today!"
+                  }
+                  icon={freezesUsed > 0 ? Snowflake : Flame}
+                  label="Day streak"
+                  tone="bg-orange-50 text-orange-600"
+                  value={String(streak)}
+                />
+                <StatTile
+                  accent="border-t-violet-500"
+                  caption={
+                    running ? "1 running now" : "Nothing running right now"
+                  }
+                  icon={ListChecks}
+                  label="Open tasks"
+                  tone="bg-violet-50 text-violet-700"
+                  value={String(todo.length + (running ? 1 : 0))}
+                />
+              </div>
 
-          
-{/* This week */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div>
-                <div className="flex items-baseline justify-between">
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Weekly goal
-                  </h2>
-                  <span className="text-sm font-semibold tabular-nums text-slate-900">
-                    {weekDone}
-                    <span className="text-slate-400">/{weeklyGoal}</span>
-                  </span>
-                </div>
-                <p className="text-sm text-slate-500">{weeklyMessage}</p>
-                <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className={`h-full rounded-full transition-all duration-700 ${
-                      weekDone >= weeklyGoal ? "bg-emerald-500" : "bg-blue-600"
-                    }`}
-                    style={{
-                      width: `${Math.min(100, (weekDone / weeklyGoal) * 100)}%`,
-                    }}
-                  />
-                </div>
-
-                <div className="mt-5 grid grid-cols-7 gap-2">
-                  {weekDays.map((day) => (
-                    <div
-                      className="flex flex-col items-center gap-1.5"
-                      key={day.key}
-                    >
-                      <span
-                        className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
-                          day.isFuture
-                            ? "border border-dashed border-slate-200 text-slate-300"
-                            : day.done >= dailyGoal
-                              ? "bg-emerald-500 text-white"
-                              : day.done > 0
-                                ? "bg-emerald-100 text-emerald-700"
-                                : day.seconds >= 60
-                                  ? "bg-sky-100 text-sky-700"
-                                  : "bg-slate-100 text-slate-400"
-                        } ${day.isToday ? "ring-2 ring-blue-500 ring-offset-2" : ""}`}
-                      >
-                        {day.done >= dailyGoal ? (
-                          <CheckCircle2
-                            aria-hidden="true"
-                            className="h-5 w-5"
-                          />
-                        ) : day.done > 0 ? (
-                          day.done
-                        ) : day.seconds >= 60 ? (
-                          <Clock3 aria-hidden="true" className="h-4 w-4" />
-                        ) : (
-                          ""
-                        )}
-                      </span>
-                      <span
-                        className={`text-[11px] ${
-                          day.isToday
-                            ? "font-semibold text-blue-700"
-                            : "text-slate-500"
-                        }`}
-                      >
-                        {day.label}
+              {/* This week */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div>
+                    <div className="flex items-baseline justify-between">
+                      <h2 className="text-base font-semibold text-slate-900">
+                        Weekly goal
+                      </h2>
+                      <span className="text-sm font-semibold tabular-nums text-slate-900">
+                        {weekDone}
+                        <span className="text-slate-400">/{weeklyGoal}</span>
                       </span>
                     </div>
-                  ))}
-                </div>
-                <p className="mt-3 text-[11px] text-slate-400">
-                  Number = tasks finished · Clock = time tracked · Check = daily
-                  goal hit
-                </p>
-              </div>
+                    <p className="text-sm text-slate-500">{weeklyMessage}</p>
+                    <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className={`h-full rounded-full transition-all duration-700 ${
+                          weekDone >= weeklyGoal
+                            ? "bg-emerald-500"
+                            : "bg-blue-600"
+                        }`}
+                        style={{
+                          width: `${Math.min(100, (weekDone / weeklyGoal) * 100)}%`,
+                        }}
+                      />
+                    </div>
 
-              <div className="space-y-3">
-                <div className="rounded-xl bg-amber-50 p-4 ring-1 ring-amber-100">
-                  <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-800">
-                    <Trophy aria-hidden="true" className="h-4 w-4" />
-                    Beat your record
-                  </p>
-                  <p className="mt-1 text-sm text-amber-900">{recordMessage}</p>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-amber-100">
-                    <div
-                      className="h-full rounded-full bg-amber-500 transition-all duration-700"
-                      style={{ width: `${recordRatio * 100}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4 ring-1 ring-slate-100">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">
-                      This week vs last week
+                    <div className="mt-5 grid grid-cols-7 gap-2">
+                      {weekDays.map((day) => (
+                        <div
+                          className="flex flex-col items-center gap-1.5"
+                          key={day.key}
+                        >
+                          <span
+                            className={`flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
+                              day.isFuture
+                                ? "border border-dashed border-slate-200 text-slate-300"
+                                : day.done >= dailyGoal
+                                  ? "bg-emerald-500 text-white"
+                                  : day.done > 0
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : day.seconds >= 60
+                                      ? "bg-sky-100 text-sky-700"
+                                      : "bg-slate-100 text-slate-400"
+                            } ${day.isToday ? "ring-2 ring-blue-500 ring-offset-2" : ""}`}
+                          >
+                            {day.done >= dailyGoal ? (
+                              <CheckCircle2
+                                aria-hidden="true"
+                                className="h-5 w-5"
+                              />
+                            ) : day.done > 0 ? (
+                              day.done
+                            ) : day.seconds >= 60 ? (
+                              <Clock3 aria-hidden="true" className="h-4 w-4" />
+                            ) : (
+                              ""
+                            )}
+                          </span>
+                          <span
+                            className={`text-[11px] ${
+                              day.isToday
+                                ? "font-semibold text-blue-700"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            {day.label}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="mt-3 text-[11px] text-slate-400">
+                      Number = tasks finished · Clock = time tracked · Check =
+                      daily goal hit
                     </p>
-                    <p className="text-xs text-slate-500">
-                      {weekDone} now vs {lastWeekSoFar} on the same days
-                    </p>
                   </div>
-                  <span
-                    className={`text-lg font-bold tabular-nums ${
-                      weekDiff > 0
-                        ? "text-emerald-600"
-                        : weekDiff < 0
-                          ? "text-rose-600"
-                          : "text-slate-500"
-                    }`}
-                  >
-                    {weekDiff > 0 ? "▲ +" : weekDiff < 0 ? "▼ " : "= "}
-                    {weekDiff}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
 
-          
-{/* Heatmap + insights */}
-          <div className="grid gap-5 lg:grid-cols-5">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
-              <h2 className="text-base font-semibold text-slate-900">
-                Last 30 days
-              </h2>
-              <p className="text-sm text-slate-500">
-                {heatTotal === 0
-                  ? "Finish a task and your calendar starts to fill in."
-                  : `${plural(heatTotal, "task", "tasks")} finished across ${plural(heatActiveDays, "day", "days")}.`}
-              </p>
-              <div className="mt-4 flex gap-2">
-                <div className="grid grid-rows-7 gap-1.5 text-[11px] text-slate-400">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(
-                    (label) => (
-                      <span className="flex h-9 items-center" key={label}>
-                        {label}
-                      </span>
-                    ),
-                  )}
-                </div>
-                <div className="grid flex-1 grid-flow-col grid-rows-7 gap-1.5">
-                  {heatCells.map((cell) => (
-                    <span
-                      className={`flex h-9 items-center justify-center rounded-md text-xs font-semibold tabular-nums ${
-                        cell.hidden ? "bg-transparent" : heatClass(cell.count)
-                      } ${cell.key === todayKey ? "ring-2 ring-blue-500 ring-offset-1" : ""}`}
-                      key={cell.key}
-                      title={
-                        cell.hidden
-                          ? ""
-                          : `${cell.label}: ${plural(cell.count, "task", "tasks")}`
-                      }
-                    >
-                      {cell.hidden || cell.count === 0 ? "" : cell.count}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-500">
-                Less
-                <span className="h-3 w-3 rounded-[3px] bg-slate-100" />
-                <span className="h-3 w-3 rounded-[3px] bg-emerald-200" />
-                <span className="h-3 w-3 rounded-[3px] bg-emerald-400" />
-                <span className="h-3 w-3 rounded-[3px] bg-emerald-600" />
-                <span className="h-3 w-3 rounded-[3px] bg-emerald-800" />
-                {dailyGoal}+ goal · {dailyGoal * 2}+ double
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                <Lightbulb
-                  aria-hidden="true"
-                  className="h-4 w-4 text-amber-500"
-                />
-                Insights
-              </h2>
-              <div className="mt-3 space-y-2">
-                <InsightTile
-                  caption={
-                    onTimeRate === null
-                      ? "Finish a task that has a due date"
-                      : `${onTimeDone} of ${dueCompleted} finished on time`
-                  }
-                  icon={Target}
-                  label="On-time rate"
-                  tone="bg-emerald-100 text-emerald-700"
-                  value={onTimeRate === null ? "–" : `${onTimeRate}%`}
-                />
-                <InsightTile
-                  caption={
-                    estimateRate === null
-                      ? "Add estimates to your tasks to see this"
-                      : `${withinEstimate} of ${estimated.length} tasks within your estimate`
-                  }
-                  icon={Hourglass}
-                  label="Estimate accuracy"
-                  tone="bg-sky-100 text-sky-700"
-                  value={estimateRate === null ? "–" : `${estimateRate}%`}
-                />
-                <InsightTile
-                  caption={
-                    peakHour < 0 || completed.length < 3
-                      ? "Finish a few more tasks to see this"
-                      : `${peakShare}% of your tasks finish in this hour`
-                  }
-                  icon={Sunrise}
-                  label="Peak hour"
-                  tone="bg-amber-100 text-amber-700"
-                  value={
-                    peakHour < 0 || completed.length < 3
-                      ? "–"
-                      : `${hourLabel(peakHour)}–${hourLabel(peakHour + 1)}`
-                  }
-                />
-              </div>
-            </section>
-          </div>
-
-          
-<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-slate-900">
-                Your week
-              </h2>
-              <p className="text-sm text-slate-500">
-                Hours of tracked focus time per day
-              </p>
-              {focusWeek < 60 ? (
-                <p className="py-16 text-center text-sm text-slate-500">
-                  Start a task and your week fills in here.
-                </p>
-              ) : (
-                <div className="mt-4 h-60">
-                  <ResponsiveContainer height="100%" width="100%">
-                    <BarChart
-                      data={focusDays.map((day) => ({
-                        name: day.label,
-                        hours: Math.round((day.seconds / 3600) * 10) / 10,
-                        today: day.key === todayKey,
-                      }))}
-                      margin={{ top: 8, right: 8, left: -18, bottom: 4 }}
-                    >
-                      <CartesianGrid
-                        stroke="#e2e8f0"
-                        strokeDasharray="3 3"
-                        vertical={false}
-                      />
-                      <XAxis
-                        axisLine={false}
-                        dataKey="name"
-                        tick={{ fontSize: 11 }}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        axisLine={false}
-                        tick={{ fontSize: 11 }}
-                        tickLine={false}
-                      />
-                      <Tooltip />
-                      <Bar
-                        dataKey="hours"
-                        name="Hours"
-                        radius={[6, 6, 0, 0]}
-                        barSize={28}
-                      >
-                        {focusDays.map((day) => (
-                          <Cell
-                            fill={day.key === todayKey ? "#2563eb" : "#93c5fd"}
-                            key={day.key}
-                          />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </section>
-
-            
-{/* Recent wins */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-semibold text-slate-900">
-              Recent wins
-            </h2>
-            <p className="text-sm text-slate-500">
-              What you finished lately. Look how far you’ve come.
-            </p>
-            {recentWins.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-500">
-                Your first win is waiting. Complete a task and it shows up here.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-slate-100">
-                {recentWins.map((task) => (
-                  <li
-                    className="flex items-start justify-between gap-3 py-3"
-                    key={task.id}
-                  >
-                    <div className="flex min-w-0 items-start gap-3">
-                      <CheckCircle2
-                        aria-hidden="true"
-                        className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-slate-900">
-                          <span className="text-slate-400">#{task.id}</span>{" "}
-                          {task.particulars}
-                        </p>
-                        {task.last_remark && (
-                          <p className="truncate text-xs italic text-slate-500">
-                            “{task.last_remark}”
-                          </p>
-                        )}
+                  <div className="space-y-3">
+                    <div className="rounded-xl bg-amber-50 p-4 ring-1 ring-amber-100">
+                      <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-800">
+                        <Trophy aria-hidden="true" className="h-4 w-4" />
+                        Beat your record
+                      </p>
+                      <p className="mt-1 text-sm text-amber-900">
+                        {recordMessage}
+                      </p>
+                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-amber-100">
+                        <div
+                          className="h-full rounded-full bg-amber-500 transition-all duration-700"
+                          style={{ width: `${recordRatio * 100}%` }}
+                        />
                       </div>
                     </div>
-                    <div className="shrink-0 text-right text-xs text-slate-500">
-                      <p>
-                        {task.completed_at ? fmtWhen(task.completed_at) : ""}
-                      </p>
-                      <p className="tabular-nums">
-                        {fmtShort(task.worked_seconds)}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
 
-          
+                    <div className="flex items-center justify-between rounded-xl bg-slate-50 p-4 ring-1 ring-slate-100">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          This week vs last week
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {weekDone} now vs {lastWeekSoFar} on the same days
+                        </p>
+                      </div>
+                      <span
+                        className={`text-lg font-bold tabular-nums ${
+                          weekDiff > 0
+                            ? "text-emerald-600"
+                            : weekDiff < 0
+                              ? "text-rose-600"
+                              : "text-slate-500"
+                        }`}
+                      >
+                        {weekDiff > 0 ? "▲ +" : weekDiff < 0 ? "▼ " : "= "}
+                        {weekDiff}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Heatmap + insights */}
+              <div className="grid gap-5 lg:grid-cols-5">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Last 30 days
+                  </h2>
+                  <p className="text-sm text-slate-500">
+                    {heatTotal === 0
+                      ? "Finish a task and your calendar starts to fill in."
+                      : `${plural(heatTotal, "task", "tasks")} finished across ${plural(heatActiveDays, "day", "days")}.`}
+                  </p>
+                  <div className="mt-4 flex gap-2">
+                    <div className="grid grid-rows-7 gap-1.5 text-[11px] text-slate-400">
+                      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(
+                        (label) => (
+                          <span className="flex h-9 items-center" key={label}>
+                            {label}
+                          </span>
+                        ),
+                      )}
+                    </div>
+                    <div className="grid flex-1 grid-flow-col grid-rows-7 gap-1.5">
+                      {heatCells.map((cell) => (
+                        <span
+                          className={`flex h-9 items-center justify-center rounded-md text-xs font-semibold tabular-nums ${
+                            cell.hidden
+                              ? "bg-transparent"
+                              : heatClass(cell.count)
+                          } ${cell.key === todayKey ? "ring-2 ring-blue-500 ring-offset-1" : ""}`}
+                          key={cell.key}
+                          title={
+                            cell.hidden
+                              ? ""
+                              : `${cell.label}: ${plural(cell.count, "task", "tasks")}`
+                          }
+                        >
+                          {cell.hidden || cell.count === 0 ? "" : cell.count}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-500">
+                    Less
+                    <span className="h-3 w-3 rounded-[3px] bg-slate-100" />
+                    <span className="h-3 w-3 rounded-[3px] bg-emerald-200" />
+                    <span className="h-3 w-3 rounded-[3px] bg-emerald-400" />
+                    <span className="h-3 w-3 rounded-[3px] bg-emerald-600" />
+                    <span className="h-3 w-3 rounded-[3px] bg-emerald-800" />
+                    {dailyGoal}+ goal · {dailyGoal * 2}+ double
+                  </div>
+                </section>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+                  <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                    <Lightbulb
+                      aria-hidden="true"
+                      className="h-4 w-4 text-amber-500"
+                    />
+                    Insights
+                  </h2>
+                  <div className="mt-3 space-y-2">
+                    <InsightTile
+                      caption={
+                        onTimeRate === null
+                          ? "Finish a task that has a due date"
+                          : `${onTimeDone} of ${dueCompleted} finished on time`
+                      }
+                      icon={Target}
+                      label="On-time rate"
+                      tone="bg-emerald-100 text-emerald-700"
+                      value={onTimeRate === null ? "–" : `${onTimeRate}%`}
+                    />
+                    <InsightTile
+                      caption={
+                        estimateRate === null
+                          ? "Add estimates to your tasks to see this"
+                          : `${withinEstimate} of ${estimated.length} tasks within your estimate`
+                      }
+                      icon={Hourglass}
+                      label="Estimate accuracy"
+                      tone="bg-sky-100 text-sky-700"
+                      value={estimateRate === null ? "–" : `${estimateRate}%`}
+                    />
+                    <InsightTile
+                      caption={
+                        peakHour < 0 || completed.length < 3
+                          ? "Finish a few more tasks to see this"
+                          : `${peakShare}% of your tasks finish in this hour`
+                      }
+                      icon={Sunrise}
+                      label="Peak hour"
+                      tone="bg-amber-100 text-amber-700"
+                      value={
+                        peakHour < 0 || completed.length < 3
+                          ? "–"
+                          : `${hourLabel(peakHour)}–${hourLabel(peakHour + 1)}`
+                      }
+                    />
+                  </div>
+                </section>
+              </div>
+
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Your week
+                </h2>
+                <p className="text-sm text-slate-500">
+                  Hours of tracked focus time per day
+                </p>
+                {focusWeek < 60 ? (
+                  <p className="py-16 text-center text-sm text-slate-500">
+                    Start a task and your week fills in here.
+                  </p>
+                ) : (
+                  <div className="mt-4 h-60">
+                    <ResponsiveContainer height="100%" width="100%">
+                      <BarChart
+                        data={focusDays.map((day) => ({
+                          name: day.label,
+                          hours: Math.round((day.seconds / 3600) * 10) / 10,
+                          today: day.key === todayKey,
+                        }))}
+                        margin={{ top: 8, right: 8, left: -18, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          stroke="#e2e8f0"
+                          strokeDasharray="3 3"
+                          vertical={false}
+                        />
+                        <XAxis
+                          axisLine={false}
+                          dataKey="name"
+                          tick={{ fontSize: 11 }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          axisLine={false}
+                          tick={{ fontSize: 11 }}
+                          tickLine={false}
+                        />
+                        <Tooltip />
+                        <Bar
+                          dataKey="hours"
+                          name="Hours"
+                          radius={[6, 6, 0, 0]}
+                          barSize={28}
+                        >
+                          {focusDays.map((day) => (
+                            <Cell
+                              fill={
+                                day.key === todayKey ? "#2563eb" : "#93c5fd"
+                              }
+                              key={day.key}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </section>
+
+              {/* Recent wins */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Recent wins
+                </h2>
+                <p className="text-sm text-slate-500">
+                  What you finished lately. Look how far you’ve come.
+                </p>
+                {recentWins.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-500">
+                    Your first win is waiting. Complete a task and it shows up
+                    here.
+                  </p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-slate-100">
+                    {recentWins.map((task) => (
+                      <li
+                        className="flex items-start justify-between gap-3 py-3"
+                        key={task.id}
+                      >
+                        <div className="flex min-w-0 items-start gap-3">
+                          <CheckCircle2
+                            aria-hidden="true"
+                            className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-900">
+                              <span className="text-slate-400">#{task.id}</span>{" "}
+                              {task.particulars}
+                            </p>
+                            {task.last_remark && (
+                              <p className="truncate text-xs italic text-slate-500">
+                                “{task.last_remark}”
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right text-xs text-slate-500">
+                          <p>
+                            {task.completed_at
+                              ? fmtWhen(task.completed_at)
+                              : ""}
+                          </p>
+                          <p className="tabular-nums">
+                            {fmtShort(task.worked_seconds)}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             </>
           )}
           {tab === "me" && (
             <>
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-slate-900">Badges</h2>
-              <p className="text-sm text-slate-500">
-                {unlockedCount} of {badges.length} unlocked
-              </p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {(["all", "unlocked", "locked"] as const).map((filter) => (
-                  <button
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                      badgeFilter === filter
-                        ? "bg-blue-600 text-white"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                    }`}
-                    key={filter}
-                    onClick={() => {
-                      setBadgeFilter(filter);
-                      setBadgePage(0);
-                    }}
-                    type="button"
-                  >
-                    {filter === "all"
-                      ? `All ${badges.length}`
-                      : filter === "unlocked"
-                        ? `Unlocked ${unlockedCount}`
-                        : `In progress ${badges.length - unlockedCount}`}
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-3 grid min-h-[220px] grid-cols-1 content-start gap-2 sm:grid-cols-2">
-                {visibleBadges.map((badge) => {
-                  const Icon = badge.icon;
-                  const unlocked = isUnlocked(badge);
-                  const ratio = Math.min(1, badge.current / badge.target);
-                  return (
-                    <div
-                      className={`flex h-[68px] items-center gap-2.5 rounded-xl border px-2.5 transition ${
-                        unlocked
-                          ? "border-amber-200 bg-amber-50"
-                          : "border-slate-200 bg-slate-50"
-                      }`}
-                      key={badge.key}
-                      title={badge.hint}
-                    >
-                      <span
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                          unlocked
-                            ? "bg-amber-100 text-amber-700"
-                            : "bg-slate-200 text-slate-500"
-                        }`}
-                      >
-                        {unlocked ? (
-                          <Icon aria-hidden="true" className="h-4 w-4" />
-                        ) : (
-                          <Lock aria-hidden="true" className="h-4 w-4" />
-                        )}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p
-                          className={`truncate text-[13px] font-semibold ${
-                            unlocked ? "text-slate-900" : "text-slate-600"
-                          }`}
-                        >
-                          {badge.label}
-                        </p>
-                        {unlocked ? (
-                          <p className="truncate text-[11px] text-amber-700">
-                            {badge.hint}
-                          </p>
-                        ) : (
-                          <>
-                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
-                              <div
-                                className="h-full rounded-full bg-blue-500 transition-all"
-                                style={{ width: `${ratio * 100}%` }}
-                              />
-                            </div>
-                            <p className="mt-0.5 truncate text-[10px] tabular-nums text-slate-500">
-                              {Math.floor(badge.current * 10) / 10} /{" "}
-                              {badge.target} · {badge.hint}
-                            </p>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-                {visibleBadges.length === 0 && (
-                  <p className="col-span-full py-10 text-center text-sm text-slate-500">
-                    {badgeFilter === "unlocked"
-                      ? "No badges yet. Finish a task to earn your first."
-                      : "You’ve unlocked everything. Legend."}
-                  </p>
-                )}
-              </div>
-
-              <div className="mt-3 flex items-center justify-between">
-                <button
-                  aria-label="Previous badges"
-                  className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
-                  disabled={safePage === 0}
-                  onClick={() => setBadgePage(safePage - 1)}
-                  type="button"
-                >
-                  <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                </button>
-                <span className="text-xs tabular-nums text-slate-500">
-                  Page {safePage + 1} of {badgePages}
-                </span>
-                <button
-                  aria-label="Next badges"
-                  className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
-                  disabled={safePage >= badgePages - 1}
-                  onClick={() => setBadgePage(safePage + 1)}
-                  type="button"
-                >
-                  <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                </button>
-              </div>
-            </section>
-{/* Level titles + weekly leaderboard */}
-          <div className="grid gap-5 lg:grid-cols-5">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-              <h2 className="text-base font-semibold text-slate-900">
-                Level titles
-              </h2>
-              <p className="text-sm text-slate-500">
-                Reach a level to earn its title.
-              </p>
-              <ul className="mt-3 space-y-1.5">
-                {LEVEL_TITLES.map((entry) => {
-                  const reached = level >= entry.level;
-                  const current = entry.title === levelTitle.title;
-                  return (
-                    <li
-                      className={`flex items-center justify-between rounded-lg px-3 py-1.5 text-sm ${
-                        current
-                          ? "bg-blue-50 font-semibold text-blue-800 ring-1 ring-blue-200"
-                          : reached
-                            ? "bg-slate-50 text-slate-700"
-                            : "text-slate-400"
-                      }`}
-                      key={entry.title}
-                    >
-                      <span className="flex items-center gap-2">
-                        {reached ? (
-                          <CheckCircle2
-                            aria-hidden="true"
-                            className="h-4 w-4 text-emerald-500"
-                          />
-                        ) : (
-                          <Lock aria-hidden="true" className="h-4 w-4" />
-                        )}
-                        {entry.title}
-                      </span>
-                      <span className="text-xs tabular-nums">
-                        Level {entry.level}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-
-            {extras && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                      <Users aria-hidden="true" className="h-4 w-4" />
-                      Weekly leaderboard
-                    </h2>
-                    <p className="text-sm text-slate-500">
-                      Tasks finished this week
-                      {extras.leaderboard.department
-                        ? ` in ${extras.leaderboard.department}`
-                        : ""}
-                      . Optional, and only people who joined can see it.
-                    </p>
-                  </div>
-                  {extras.leaderboard.opted_in && (
+                <h2 className="text-base font-semibold text-slate-900">
+                  Badges
+                </h2>
+                <p className="text-sm text-slate-500">
+                  {unlockedCount} of {badges.length} unlocked
+                </p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {(["all", "unlocked", "locked"] as const).map((filter) => (
                     <button
-                      className="shrink-0 text-xs font-medium text-slate-500 hover:underline disabled:opacity-60"
-                      disabled={boardBusy}
-                      onClick={() => void setLeaderboard(false)}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        badgeFilter === filter
+                          ? "bg-blue-600 text-white"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                      key={filter}
+                      onClick={() => {
+                        setBadgeFilter(filter);
+                        setBadgePage(0);
+                      }}
                       type="button"
                     >
-                      Leave
+                      {filter === "all"
+                        ? `All ${badges.length}`
+                        : filter === "unlocked"
+                          ? `Unlocked ${unlockedCount}`
+                          : `In progress ${badges.length - unlockedCount}`}
                     </button>
+                  ))}
+                </div>
+
+                <div className="mt-3 grid min-h-[220px] grid-cols-1 content-start gap-2 sm:grid-cols-2">
+                  {visibleBadges.map((badge) => {
+                    const Icon = badge.icon;
+                    const unlocked = isUnlocked(badge);
+                    const ratio = Math.min(1, badge.current / badge.target);
+                    return (
+                      <div
+                        className={`flex h-[68px] items-center gap-2.5 rounded-xl border px-2.5 transition ${
+                          unlocked
+                            ? "border-amber-200 bg-amber-50"
+                            : "border-slate-200 bg-slate-50"
+                        }`}
+                        key={badge.key}
+                        title={badge.hint}
+                      >
+                        <span
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                            unlocked
+                              ? "bg-amber-100 text-amber-700"
+                              : "bg-slate-200 text-slate-500"
+                          }`}
+                        >
+                          {unlocked ? (
+                            <Icon aria-hidden="true" className="h-4 w-4" />
+                          ) : (
+                            <Lock aria-hidden="true" className="h-4 w-4" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`truncate text-[13px] font-semibold ${
+                              unlocked ? "text-slate-900" : "text-slate-600"
+                            }`}
+                          >
+                            {badge.label}
+                          </p>
+                          {unlocked ? (
+                            <p className="truncate text-[11px] text-amber-700">
+                              {badge.hint}
+                            </p>
+                          ) : (
+                            <>
+                              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                  className="h-full rounded-full bg-blue-500 transition-all"
+                                  style={{ width: `${ratio * 100}%` }}
+                                />
+                              </div>
+                              <p className="mt-0.5 truncate text-[10px] tabular-nums text-slate-500">
+                                {Math.floor(badge.current * 10) / 10} /{" "}
+                                {badge.target} · {badge.hint}
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {visibleBadges.length === 0 && (
+                    <p className="col-span-full py-10 text-center text-sm text-slate-500">
+                      {badgeFilter === "unlocked"
+                        ? "No badges yet. Finish a task to earn your first."
+                        : "You’ve unlocked everything. Legend."}
+                    </p>
                   )}
                 </div>
 
-                {!extras.leaderboard.opted_in ? (
-                  <div className="mt-4 rounded-xl bg-slate-50 p-4 text-center ring-1 ring-slate-100">
-                    <p className="text-sm text-slate-600">
-                      Join for a friendly weekly race with your department. You
-                      can leave any time.
-                    </p>
-                    <button
-                      className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-                      disabled={boardBusy}
-                      onClick={() => void setLeaderboard(true)}
-                      type="button"
-                    >
-                      Join the leaderboard
-                    </button>
-                  </div>
-                ) : extras.leaderboard.entries.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-slate-500">
-                    {extras.leaderboard.department
-                      ? "Nobody has finished a task yet this week."
-                      : "Your department isn’t set, so there’s nobody to compare with yet."}
+                <div className="mt-3 flex items-center justify-between">
+                  <button
+                    aria-label="Previous badges"
+                    className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
+                    disabled={safePage === 0}
+                    onClick={() => setBadgePage(safePage - 1)}
+                    type="button"
+                  >
+                    <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                  <span className="text-xs tabular-nums text-slate-500">
+                    Page {safePage + 1} of {badgePages}
+                  </span>
+                  <button
+                    aria-label="Next badges"
+                    className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-40"
+                    disabled={safePage >= badgePages - 1}
+                    onClick={() => setBadgePage(safePage + 1)}
+                    type="button"
+                  >
+                    <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                </div>
+              </section>
+              {/* Level titles + weekly leaderboard */}
+              <div className="grid gap-5 lg:grid-cols-5">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Level titles
+                  </h2>
+                  <p className="text-sm text-slate-500">
+                    Reach a level to earn its title.
                   </p>
-                ) : (
-                  <ol className="mt-4 space-y-2">
-                    {extras.leaderboard.entries.map((row) => {
-                      const top = extras.leaderboard.entries[0]?.tasks || 1;
+                  <ul className="mt-3 space-y-1.5">
+                    {LEVEL_TITLES.map((entry) => {
+                      const reached = level >= entry.level;
+                      const current = entry.title === levelTitle.title;
                       return (
                         <li
-                          className={`flex items-center gap-3 rounded-xl px-3 py-2 ${
-                            row.is_you
-                              ? "bg-blue-50 ring-1 ring-blue-200"
-                              : "bg-slate-50"
+                          className={`flex items-center justify-between rounded-lg px-3 py-1.5 text-sm ${
+                            current
+                              ? "bg-blue-50 font-semibold text-blue-800 ring-1 ring-blue-200"
+                              : reached
+                                ? "bg-slate-50 text-slate-700"
+                                : "text-slate-400"
                           }`}
-                          key={`${row.rank}-${row.name}`}
+                          key={entry.title}
                         >
-                          <span className="w-6 text-center text-sm font-bold tabular-nums text-slate-700">
-                            {row.rank === 1
-                              ? "🥇"
-                              : row.rank === 2
-                                ? "🥈"
-                                : row.rank === 3
-                                  ? "🥉"
-                                  : row.rank}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-slate-900">
-                              {row.name}
-                              {row.is_you && (
-                                <span className="ml-1 text-xs font-semibold text-blue-700">
-                                  (you)
-                                </span>
-                              )}
-                            </p>
-                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
-                              <div
-                                className={`h-full rounded-full ${
-                                  row.is_you ? "bg-blue-500" : "bg-slate-400"
-                                }`}
-                                style={{
-                                  width: `${Math.min(100, (row.tasks / top) * 100)}%`,
-                                }}
+                          <span className="flex items-center gap-2">
+                            {reached ? (
+                              <CheckCircle2
+                                aria-hidden="true"
+                                className="h-4 w-4 text-emerald-500"
                               />
-                            </div>
-                          </div>
-                          <span className="text-sm font-semibold tabular-nums text-slate-700">
-                            {row.tasks}
+                            ) : (
+                              <Lock aria-hidden="true" className="h-4 w-4" />
+                            )}
+                            {entry.title}
+                          </span>
+                          <span className="text-xs tabular-nums">
+                            Level {entry.level}
                           </span>
                         </li>
                       );
                     })}
-                  </ol>
-                )}
-              </section>
-            )}
-          </div>
+                  </ul>
+                </section>
 
-          
-{/* OT filing, leave credits, employee milestones */}
-          {showAccountPanel && <EmployeeAccountPanel />}
-        
+                {extras && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                          <Users aria-hidden="true" className="h-4 w-4" />
+                          Weekly leaderboard
+                        </h2>
+                        <p className="text-sm text-slate-500">
+                          Tasks finished this week
+                          {extras.leaderboard.department
+                            ? ` in ${extras.leaderboard.department}`
+                            : ""}
+                          . Optional, and only people who joined can see it.
+                        </p>
+                      </div>
+                      {extras.leaderboard.opted_in && (
+                        <button
+                          className="shrink-0 text-xs font-medium text-slate-500 hover:underline disabled:opacity-60"
+                          disabled={boardBusy}
+                          onClick={() => void setLeaderboard(false)}
+                          type="button"
+                        >
+                          Leave
+                        </button>
+                      )}
+                    </div>
+
+                    {!extras.leaderboard.opted_in ? (
+                      <div className="mt-4 rounded-xl bg-slate-50 p-4 text-center ring-1 ring-slate-100">
+                        <p className="text-sm text-slate-600">
+                          Join for a friendly weekly race with your department.
+                          You can leave any time.
+                        </p>
+                        <button
+                          className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                          disabled={boardBusy}
+                          onClick={() => void setLeaderboard(true)}
+                          type="button"
+                        >
+                          Join the leaderboard
+                        </button>
+                      </div>
+                    ) : extras.leaderboard.entries.length === 0 ? (
+                      <p className="py-8 text-center text-sm text-slate-500">
+                        {extras.leaderboard.department
+                          ? "Nobody has finished a task yet this week."
+                          : "Your department isn’t set, so there’s nobody to compare with yet."}
+                      </p>
+                    ) : (
+                      <ol className="mt-4 space-y-2">
+                        {extras.leaderboard.entries.map((row) => {
+                          const top = extras.leaderboard.entries[0]?.tasks || 1;
+                          return (
+                            <li
+                              className={`flex items-center gap-3 rounded-xl px-3 py-2 ${
+                                row.is_you
+                                  ? "bg-blue-50 ring-1 ring-blue-200"
+                                  : "bg-slate-50"
+                              }`}
+                              key={`${row.rank}-${row.name}`}
+                            >
+                              <span className="w-6 text-center text-sm font-bold tabular-nums text-slate-700">
+                                {row.rank === 1
+                                  ? "🥇"
+                                  : row.rank === 2
+                                    ? "🥈"
+                                    : row.rank === 3
+                                      ? "🥉"
+                                      : row.rank}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium text-slate-900">
+                                  {row.name}
+                                  {row.is_you && (
+                                    <span className="ml-1 text-xs font-semibold text-blue-700">
+                                      (you)
+                                    </span>
+                                  )}
+                                </p>
+                                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      row.is_you
+                                        ? "bg-blue-500"
+                                        : "bg-slate-400"
+                                    }`}
+                                    style={{
+                                      width: `${Math.min(100, (row.tasks / top) * 100)}%`,
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                              <span className="text-sm font-semibold tabular-nums text-slate-700">
+                                {row.tasks}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                  </section>
+                )}
+              </div>
+
+              {/* OT filing, leave credits, employee milestones */}
+              {showAccountPanel && <EmployeeAccountPanel />}
             </>
           )}
-          </>
+        </>
       )}
 
       <Confetti burst={burst} />
