@@ -991,6 +991,7 @@ export default function EmployeeDashboard({
   const announcedKudos = useRef(false);
   const [kudosPopup, setKudosPopup] = useState<Kudos[]>([]);
   const [kudosIndex, setKudosIndex] = useState(0);
+  const [tab, setTab] = useState<"today" | "progress" | "me">("today");
 
   const pushToasts = useCallback((texts: string[]) => {
     const stamp = Date.now();
@@ -2017,6 +2018,22 @@ export default function EmployeeDashboard({
       {/* Announcements: fetch only, employees cannot post */}
       <AnnouncementPanel />
 
+      <nav aria-label="Dashboard sections" className="flex gap-2">
+        {(["today", "progress", "me"] as const).map((key) => (
+          <button
+            aria-pressed={tab === key}
+            className={`rounded-lg border px-5 py-2.5 text-sm font-semibold capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              tab === key ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+            key={key}
+            onClick={() => setTab(key)}
+            type="button"
+          >
+            {key}
+          </button>
+        ))}
+      </nav>
+
       {error && (
         <p
           className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"
@@ -2108,51 +2125,9 @@ export default function EmployeeDashboard({
             </section>
           )}
 
-          {/* Stat tiles */}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <StatTile
-              accent="border-t-emerald-500"
-              caption={`${plural(doneWeek, "task", "tasks")} in the last 7 days`}
-              icon={CheckCircle2}
-              label="Done today"
-              tone="bg-emerald-50 text-emerald-700"
-              value={String(doneToday)}
-            />
-            <StatTile
-              accent="border-t-blue-500"
-              caption={`${fmtShort(focusWeek)} in the last 7 days`}
-              icon={Clock3}
-              label="Focus time today"
-              tone="bg-blue-50 text-blue-700"
-              value={fmtShort(focusToday)}
-            />
-            <StatTile
-              accent="border-t-orange-500"
-              caption={
-                streak === 0
-                  ? "Finish a task to start one"
-                  : freezesUsed > 0
-                    ? `❄ Freeze saved your streak (${freezesUsed} used)`
-                    : todayActive
-                      ? "Safe for today. Nice!"
-                      : "Keep it alive today!"
-              }
-              icon={freezesUsed > 0 ? Snowflake : Flame}
-              label="Day streak"
-              tone="bg-orange-50 text-orange-600"
-              value={String(streak)}
-            />
-            <StatTile
-              accent="border-t-violet-500"
-              caption={running ? "1 running now" : "Nothing running right now"}
-              icon={ListChecks}
-              label="Open tasks"
-              tone="bg-violet-50 text-violet-700"
-              value={String(todo.length + (running ? 1 : 0))}
-            />
-          </div>
-
-          <div className="grid gap-5 lg:grid-cols-3">
+          {tab === "today" && (
+            <>
+              <div className="grid gap-5 lg:grid-cols-3">
             {/* Focus + deadlines + up next */}
             <div className="space-y-5 lg:col-span-2">
               {running ? (
@@ -2227,116 +2202,39 @@ export default function EmployeeDashboard({
 
               {todo.length === 0 && !running && <BreakGame />}
 
-              {deadlineList.length > 0 && (
-                <section
-                  className={`rounded-2xl border bg-white p-5 shadow-sm ${
-                    overdueTasks.length > 0
-                      ? "border-rose-200 ring-1 ring-rose-100"
-                      : "border-amber-200 ring-1 ring-amber-100"
-                  }`}
-                >
-                  <div className="mb-3 flex items-center justify-between">
-                    <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                      <CalendarClock
-                        aria-hidden="true"
-                        className={`h-4 w-4 ${
-                          overdueTasks.length > 0
-                            ? "text-rose-600"
-                            : "text-amber-600"
-                        }`}
-                      />
-                      Deadlines
-                    </h2>
-                    <span className="text-xs text-slate-500">
-                      {overdueTasks.length > 0 &&
-                        `${overdueTasks.length} overdue`}
-                      {overdueTasks.length > 0 &&
-                        dueTodayTasks.length > 0 &&
-                        " · "}
-                      {dueTodayTasks.length > 0 &&
-                        `${dueTodayTasks.length} due today`}
-                    </span>
-                  </div>
-                  <ul className="divide-y divide-slate-100">
-                    {deadlineList.map((task) => {
-                      const late = daysLate(task);
-                      return (
-                        <li
-                          className="flex items-center justify-between gap-3 py-2.5"
-                          key={task.id}
-                        >
-                          <p className="min-w-0 truncate text-sm text-slate-800">
-                            <span className="text-slate-400">#{task.id}</span>{" "}
-                            {task.particulars}
-                          </p>
-                          <span className="flex shrink-0 items-center gap-2 text-xs">
-                            <span
-                              className={`rounded-full px-2 py-0.5 font-semibold ${
-                                late > 0
-                                  ? "bg-rose-50 text-rose-700"
-                                  : "bg-amber-50 text-amber-700"
-                              }`}
-                            >
-                              {late > 0
-                                ? `${plural(late, "day", "days")} late`
-                                : "Due today"}
-                            </span>
-                            {task.status === "in_progress" ? (
-                              <span className="text-xs font-semibold text-emerald-700">
-                                Running
-                              </span>
-                            ) : (
-                              startButton(task)
-                            )}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {deadlineTotal > deadlineList.length && (
-                    <Link
-                      className="mt-2 inline-block text-xs font-medium text-blue-700 hover:underline"
-                      href={MY_TASKS_HREF}
-                    >
-                      See {deadlineTotal - deadlineList.length} more
-                    </Link>
-                  )}
-                </section>
-              )}
-
               {todo.length > 0 && (
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="mb-3 flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-slate-900">
-                      Up next
-                    </h2>
-                    <Link
-                      className="text-sm font-medium text-blue-700 hover:underline"
-                      href={MY_TASKS_HREF}
-                    >
+                    <h2 className="text-base font-semibold text-slate-900">My queue</h2>
+                    <Link className="text-sm font-medium text-blue-700 hover:underline" href={MY_TASKS_HREF}>
                       See all {todo.length}
                     </Link>
                   </div>
                   <ul className="divide-y divide-slate-100">
-                    {todo.slice(0, 3).map((task) => (
-                      <li
-                        className="flex items-center justify-between gap-3 py-2.5"
-                        key={task.id}
-                      >
-                        <p className="min-w-0 truncate text-sm text-slate-800">
-                          <span className="text-slate-400">#{task.id}</span>{" "}
-                          {task.particulars}
-                        </p>
-                        <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-                          {task.priority === "urgent" && (
-                            <span className="rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">
-                              Urgent
-                            </span>
-                          )}
-                          {task.progress}%{startButton(task)}
-                        </span>
-                      </li>
-                    ))}
+                    {[
+                      ...deadlineList.filter((t) => t.status !== "in_progress"),
+                      ...todo.filter((t) => !deadlineList.includes(t)),
+                    ].slice(0, 6).map((task) => {
+                      const due = dueOf(task);
+                      const late = daysLate(task);
+                      return (
+                        <li className="flex items-center justify-between gap-3 py-2.5" key={task.id}>
+                          <p className="min-w-0 truncate text-sm text-slate-800">
+                            <span className="text-slate-400">#{task.id}</span> {task.particulars}
+                          </p>
+                          <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
+                            {due && late > 0 && (
+                              <span className="font-semibold text-rose-700">{plural(late, "day", "days")} late</span>
+                            )}
+                            {due === todayKey && <span className="font-semibold text-amber-700">Due today</span>}
+                            {task.priority === "urgent" && (
+                              <span className="rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-700">Urgent</span>
+                            )}
+                            {task.progress}%{startButton(task)}
+                          </span>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               )}
@@ -2509,7 +2407,57 @@ export default function EmployeeDashboard({
             </div>
           </div>
 
-          {/* This week */}
+          
+            </>
+          )}
+          {tab === "progress" && (
+            <>
+              {/* Stat tiles */}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatTile
+              accent="border-t-emerald-500"
+              caption={`${plural(doneWeek, "task", "tasks")} in the last 7 days`}
+              icon={CheckCircle2}
+              label="Done today"
+              tone="bg-emerald-50 text-emerald-700"
+              value={String(doneToday)}
+            />
+            <StatTile
+              accent="border-t-blue-500"
+              caption={`${fmtShort(focusWeek)} in the last 7 days`}
+              icon={Clock3}
+              label="Focus time today"
+              tone="bg-blue-50 text-blue-700"
+              value={fmtShort(focusToday)}
+            />
+            <StatTile
+              accent="border-t-orange-500"
+              caption={
+                streak === 0
+                  ? "Finish a task to start one"
+                  : freezesUsed > 0
+                    ? `❄ Freeze saved your streak (${freezesUsed} used)`
+                    : todayActive
+                      ? "Safe for today. Nice!"
+                      : "Keep it alive today!"
+              }
+              icon={freezesUsed > 0 ? Snowflake : Flame}
+              label="Day streak"
+              tone="bg-orange-50 text-orange-600"
+              value={String(streak)}
+            />
+            <StatTile
+              accent="border-t-violet-500"
+              caption={running ? "1 running now" : "Nothing running right now"}
+              icon={ListChecks}
+              label="Open tasks"
+              tone="bg-violet-50 text-violet-700"
+              value={String(todo.length + (running ? 1 : 0))}
+            />
+          </div>
+
+          
+{/* This week */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="grid gap-6 lg:grid-cols-2">
               <div>
@@ -2625,7 +2573,8 @@ export default function EmployeeDashboard({
             </div>
           </section>
 
-          {/* Heatmap + insights */}
+          
+{/* Heatmap + insights */}
           <div className="grid gap-5 lg:grid-cols-5">
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
               <h2 className="text-base font-semibold text-slate-900">
@@ -2725,9 +2674,8 @@ export default function EmployeeDashboard({
             </section>
           </div>
 
-          {/* Focus chart + badges */}
-          <div className="grid gap-5 lg:grid-cols-5">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-3">
+          
+<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h2 className="text-base font-semibold text-slate-900">
                 Your week
               </h2>
@@ -2785,7 +2733,63 @@ export default function EmployeeDashboard({
               )}
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+            
+{/* Recent wins */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="text-base font-semibold text-slate-900">
+              Recent wins
+            </h2>
+            <p className="text-sm text-slate-500">
+              What you finished lately. Look how far you’ve come.
+            </p>
+            {recentWins.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-500">
+                Your first win is waiting. Complete a task and it shows up here.
+              </p>
+            ) : (
+              <ul className="mt-3 divide-y divide-slate-100">
+                {recentWins.map((task) => (
+                  <li
+                    className="flex items-start justify-between gap-3 py-3"
+                    key={task.id}
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <CheckCircle2
+                        aria-hidden="true"
+                        className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-slate-900">
+                          <span className="text-slate-400">#{task.id}</span>{" "}
+                          {task.particulars}
+                        </p>
+                        {task.last_remark && (
+                          <p className="truncate text-xs italic text-slate-500">
+                            “{task.last_remark}”
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right text-xs text-slate-500">
+                      <p>
+                        {task.completed_at ? fmtWhen(task.completed_at) : ""}
+                      </p>
+                      <p className="tabular-nums">
+                        {fmtShort(task.worked_seconds)}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          
+            </>
+          )}
+          {tab === "me" && (
+            <>
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h2 className="text-base font-semibold text-slate-900">Badges</h2>
               <p className="text-sm text-slate-500">
                 {unlockedCount} of {badges.length} unlocked
@@ -2905,9 +2909,7 @@ export default function EmployeeDashboard({
                 </button>
               </div>
             </section>
-          </div>
-
-          {/* Level titles + weekly leaderboard */}
+{/* Level titles + weekly leaderboard */}
           <div className="grid gap-5 lg:grid-cols-5">
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
               <h2 className="text-base font-semibold text-slate-900">
@@ -3054,59 +3056,13 @@ export default function EmployeeDashboard({
             )}
           </div>
 
-          {/* Recent wins */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-semibold text-slate-900">
-              Recent wins
-            </h2>
-            <p className="text-sm text-slate-500">
-              What you finished lately. Look how far you’ve come.
-            </p>
-            {recentWins.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-500">
-                Your first win is waiting. Complete a task and it shows up here.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-slate-100">
-                {recentWins.map((task) => (
-                  <li
-                    className="flex items-start justify-between gap-3 py-3"
-                    key={task.id}
-                  >
-                    <div className="flex min-w-0 items-start gap-3">
-                      <CheckCircle2
-                        aria-hidden="true"
-                        className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-slate-900">
-                          <span className="text-slate-400">#{task.id}</span>{" "}
-                          {task.particulars}
-                        </p>
-                        {task.last_remark && (
-                          <p className="truncate text-xs italic text-slate-500">
-                            “{task.last_remark}”
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="shrink-0 text-right text-xs text-slate-500">
-                      <p>
-                        {task.completed_at ? fmtWhen(task.completed_at) : ""}
-                      </p>
-                      <p className="tabular-nums">
-                        {fmtShort(task.worked_seconds)}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {/* OT filing, leave credits, employee milestones */}
+          
+{/* OT filing, leave credits, employee milestones */}
           {showAccountPanel && <EmployeeAccountPanel />}
-        </>
+        
+            </>
+          )}
+          </>
       )}
 
       <Confetti burst={burst} />
