@@ -344,7 +344,17 @@ export default function CompletedCalendar({
                     {format(day, "d")}
                   </span>
                   {count > 0 && (
-                    <span className="rounded-full bg-emerald-100 px-1.5 text-[11px] font-semibold tabular-nums text-emerald-800">
+                    <span
+                      className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${
+                        count >= 7
+                          ? "bg-emerald-700 text-white"
+                          : count >= 5
+                            ? "bg-emerald-500 text-white"
+                            : count >= 3
+                              ? "bg-emerald-200 text-emerald-900"
+                              : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
                       {count} done
                     </span>
                   )}

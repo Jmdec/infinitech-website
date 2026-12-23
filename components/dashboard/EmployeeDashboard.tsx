@@ -63,6 +63,11 @@ import { adminFetch } from "@/lib/admin-fetch";
 import DayTrack from "@/components/dashboard/DayTrack";
 import EmployeeAccountPanel from "@/components/dashboard/EmployeeAccountPanel";
 import AnnouncementPanel from "@/components/dashboard/AnnouncementPanel";
+import {
+  useChristmas,
+  XmasLights,
+  XmasSky,
+} from "@/components/dashboard/ChristmasEffects";
 
 const MY_TASKS_HREF = "/admin/my-tasks";
 
@@ -990,6 +995,7 @@ export default function EmployeeDashboard({
   const [kudosPopup, setKudosPopup] = useState<Kudos[]>([]);
   const [kudosIndex, setKudosIndex] = useState(0);
   const [tab, setTab] = useState<"today" | "progress" | "me">("today");
+  const xmas = useChristmas();
 
   const pushToasts = useCallback((texts: string[]) => {
     const stamp = Date.now();
@@ -1961,6 +1967,7 @@ export default function EmployeeDashboard({
   return (
     <div className="space-y-6 pb-8">
       <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-r from-sky-600 to-indigo-600 px-6 py-8 text-white shadow-lg sm:px-9">
+        {xmas.on && <XmasLights />}
         <div className="absolute -right-16 -top-24 -z-10 h-72 w-72 rounded-full bg-white/10 blur-3xl" />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
@@ -1978,6 +1985,16 @@ export default function EmployeeDashboard({
             <p className="mt-1 text-xs italic text-white/70">“{quote}”</p>
           </div>
           <div className="flex flex-col items-end gap-3">
+            {xmas.inSeason && (
+              <button
+                aria-pressed={xmas.on}
+                className="rounded-lg border border-white/30 bg-white/10 px-3 py-1 text-xs font-medium hover:bg-white/20"
+                onClick={xmas.toggle}
+                type="button"
+              >
+                🎄 {xmas.on ? "Turn off effects" : "Turn on effects"}
+              </button>
+            )}
             <button
               className="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-sm font-medium hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-60"
               disabled={refreshing}
@@ -3047,6 +3064,7 @@ export default function EmployeeDashboard({
       )}
 
       <Confetti burst={burst} />
+      {xmas.on && <XmasSky />}
 
       {currentKudos && (
         <div
