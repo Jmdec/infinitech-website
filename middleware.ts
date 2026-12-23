@@ -578,7 +578,8 @@ function protectedApi(
     if (
       (area === "my-profile" ||
         area === "my-documents" ||
-        area === "my-payslips") &&
+        area === "my-payslips" ||
+        area === "my-13th-month") &&
       method === "GET"
     ) {
       return { action: "view", signedInOnly: true };
